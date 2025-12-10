@@ -17,12 +17,16 @@ func main() {
 	mux := http.NewServeMux()
 
 	orderRepo := dal.NewFileOrderRepository("data/orders.json")
-	// menuRepo := dal.NewFileMenuRepository("data/menu_items.json")
+	menuRepo := dal.NewFileMenuRepository("data/menu_items.json")
 	inventoryRepo := dal.NewFileInventoryRepository("data/inventory.json")
 
 	inventoryService := service.NewInventoryService(inventoryRepo)
 	inventoryHandler := handler.NewInventoryHandler(inventoryService)
 	inventoryHandler.Register(mux)
+
+	menuService := service.NewMenuService(menuRepo)
+	menuHandler := handler.NewMenuHandler(menuService)
+	menuHandler.Register(mux)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
