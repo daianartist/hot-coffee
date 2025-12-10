@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"hot-coffee/internal/dal"
 	util "hot-coffee/internal/util"
+	"hot-coffee/internal/handler"
+	"hot-coffee/internal/service"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -16,7 +18,11 @@ func main() {
 
 	orderRepo := dal.NewFileOrderRepository("data/orders.json")
 	// menuRepo := dal.NewFileMenuRepository("data/menu_items.json")
-	// inventoryRepo := dal.NewFileInventoryRepository("data/inventory.json")
+	inventoryRepo := dal.NewFileInventoryRepository("data/inventory.json")
+
+	inventoryService := service.NewInventoryService(inventoryRepo)
+	inventoryHandler := handler.NewInventoryHandler(inventoryService)
+	inventoryHandler.Register(mux)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
