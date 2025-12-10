@@ -3,15 +3,20 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"hot-coffee/internal/dal"
+	util "hot-coffee/internal/util"
+	"hot-coffee/models"
 	"log/slog"
 	"net/http"
 	"os"
-
-	util "hot-coffee/internal/util"
 )
 
 func main() {
 	mux := http.NewServeMux()
+
+	orderRepo := dal.NewFileOrderRepository("data/orders.json")
+	// menuRepo := dal.NewFileMenuRepository("data/menu_items.json")
+	// inventoryRepo := dal.NewFileInventoryRepository("data/inventory.json")
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -30,6 +35,37 @@ func main() {
 		}
 
 		json.NewEncoder(w).Encode(data)
+	})
+	// DEBUG CREATE ORDER
+	mux.HandleFunc("/debug/add-order", func(w http.ResponseWriter, r *http.Request) {
+		var o models.Order
+		if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
+			http.Error(w, "bad json", 400)
+			return
+		}
+
+		if err := orderRepo.Save(o); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+
+		json.NewEncoder(w).Encode(o)
+	})
+
+	// DEBUG DELETE ORDER
+	mux.HandleFunc("/debug/delete-order", func(w http.ResponseWriter, r *http.Request) {
+		id := r.URL.Query().Get("id")
+		if id == "" {
+			http.Error(w, "missing id", 400)
+			return
+		}
+
+		if err := orderRepo.Delete(id); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+
+		json.NewEncoder(w).Encode(map[string]string{"deleted": id})
 	})
 
 	addr := ":8080"
