@@ -6,29 +6,23 @@ import (
 	"os"
 )
 
-func ReadJSON[T any](path string) (T, error) {
-	var result T
-
+func ReadJSON(path string, out interface{}) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return result, nil
+			return nil // file missing = empty slice / struct
 		}
-		return result, err
+		return err
 	}
 
 	if len(data) == 0 {
-		return result, nil
+		return nil
 	}
 
-	if err := json.Unmarshal(data, &result); err != nil {
-		return result, err
-	}
-
-	return result, nil
+	return json.Unmarshal(data, out)
 }
 
-func WriteJSON[T any](path string, v T) error {
+func WriteJSON(path string, v interface{}) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err

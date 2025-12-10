@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+
+	util "hot-coffee/internal/util"
 )
 
 func main() {
@@ -16,6 +18,18 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{
 			"status": "ok",
 		})
+	})
+	// tests
+	mux.HandleFunc("/test-json", func(w http.ResponseWriter, r *http.Request) {
+		var data map[string]interface{}
+
+		err := util.ReadJSON("data/test.json", &data)
+		if err != nil {
+			http.Error(w, "ReadJSON error: "+err.Error(), 500)
+			return
+		}
+
+		json.NewEncoder(w).Encode(data)
 	})
 
 	addr := ":8080"
