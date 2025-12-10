@@ -1,7 +1,6 @@
 package dal
 
 import (
-	"errors"
 	"hot-coffee/internal/util"
 	"hot-coffee/models"
 	"sync"
@@ -26,8 +25,13 @@ func NewFileMenuRepository(path string) *FileMenuRepository {
 
 func (r *FileMenuRepository) GetAll() ([]models.MenuItem, error) {
 	var list []models.MenuItem
-	err := util.ReadJSON(r.Path, &list)
-	return list, err
+	if err := util.ReadJSON(r.Path, &list); err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []models.MenuItem{}
+	}
+	return list, nil
 }
 
 func (r *FileMenuRepository) GetByID(id string) (*models.MenuItem, error) {
@@ -38,11 +42,12 @@ func (r *FileMenuRepository) GetByID(id string) (*models.MenuItem, error) {
 
 	for _, m := range list {
 		if m.ID == id {
-			return &m, nil
+			item := m
+			return &item, nil
 		}
 	}
 
-	return nil, errors.New("menu item not found")
+	return nil, ErrNotFound
 }
 
 func (r *FileMenuRepository) Save(item models.MenuItem) error {
@@ -77,7 +82,7 @@ func (r *FileMenuRepository) Update(item models.MenuItem) error {
 	}
 
 	if !updated {
-		return errors.New("menu item not found")
+		return ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, list)
@@ -92,11 +97,19 @@ func (r *FileMenuRepository) Delete(id string) error {
 		return err
 	}
 
-	newList := []models.MenuItem{}
+	newList := make([]models.MenuItem, 0, len(list))
+	found := false
+
 	for _, m := range list {
-		if m.ID != id {
-			newList = append(newList, m)
+		if m.ID == id {
+			found = true
+			continue
 		}
+		newList = append(newList, m)
+	}
+
+	if !found {
+		return ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, newList)
