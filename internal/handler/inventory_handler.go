@@ -1,9 +1,10 @@
 package handler
 
 import (
+	"hot-coffee/internal/service"
+	"log/slog"
 	"net/http"
 	"strings"
-	"hot-coffee/internal/service"
 )
 
 type InventoryHandler struct {
@@ -49,4 +50,28 @@ func (h *InventoryHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (h *InventoryHandler) getAll(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.GetAll()
+	if err != nil {
+		slog.Error("failed to fetch inventory", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (h *InventoryHandler) getByID(w http.ResponseWriter, r *http.Request, id string) {
+	item, err := h.svc.GetByID(id)
+	if err != nil {
+		if err == dal.ErrNotFound {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		slog.Error("failed to get inventory item", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
 }
