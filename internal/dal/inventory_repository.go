@@ -1,8 +1,7 @@
 package dal
 
 import (
-	"errors"
-	"hot-coffee/internal/util"
+	util "hot-coffee/internal/util"
 	"hot-coffee/models"
 	"sync"
 )
@@ -42,7 +41,7 @@ func (r *FileInventoryRepository) GetByID(id string) (*models.InventoryItem, err
 		}
 	}
 
-	return nil, errors.New("inventory item not found")
+	return nil, util.ErrNotFound
 }
 
 func (r *FileInventoryRepository) Save(item models.InventoryItem) error {
@@ -77,7 +76,7 @@ func (r *FileInventoryRepository) Update(item models.InventoryItem) error {
 	}
 
 	if !updated {
-		return errors.New("inventory item not found")
+		return util.ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, list)
@@ -92,11 +91,19 @@ func (r *FileInventoryRepository) Delete(id string) error {
 		return err
 	}
 
-	newList := []models.InventoryItem{}
+	newList := make([]models.InventoryItem, 0, len(list))
+	found := false
+
 	for _, inv := range list {
-		if inv.IngredientID != id {
-			newList = append(newList, inv)
+		if inv.IngredientID == id {
+			found = true
+			continue
 		}
+		newList = append(newList, inv)
+	}
+
+	if !found {
+		return util.ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, newList)

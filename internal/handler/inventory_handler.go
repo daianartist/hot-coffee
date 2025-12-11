@@ -2,8 +2,8 @@ package handler
 
 import (
 	"encoding/json"
-	util "hot-coffee/internal/util"
 	"hot-coffee/internal/service"
+	util "hot-coffee/internal/util"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -130,11 +130,14 @@ func (h *InventoryHandler) delete(w http.ResponseWriter, _ *http.Request, id str
 		return
 	}
 
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":        "deleted",
+		"ingredient_id": id,
+	})
 }
 
 // Utility JSON responder.
-func writeJSON(w http.ResponseWriter, status int, v any) {
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)

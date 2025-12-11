@@ -32,6 +32,10 @@ func main() {
 	orderHandler := handler.NewOrderHandler(orderService)
 	orderHandler.Register(mux)
 
+	reportService := service.NewReportService(orderRepo, menuRepo)
+	reportHandler := handler.NewReportHandler(reportService)
+	reportHandler.Register(mux)
+
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
