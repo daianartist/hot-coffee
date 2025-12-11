@@ -14,24 +14,12 @@ type Error struct {
 var ErrNotFound = errors.New("not found")
 
 var (
-	StatusNoContent = Error{
-		Status:      http.StatusNoContent,
-		Description: "",
-	}
 	StatusBadRequest = Error{
 		Status:      http.StatusBadRequest,
 		Description: "",
 	}
 	StatusNotFound = Error{
 		Status:      http.StatusNotFound,
-		Description: "",
-	}
-	StatusMethodNotAllowed = Error{
-		Status:      http.StatusMethodNotAllowed,
-		Description: "",
-	}
-	StatusConflict = Error{
-		Status:      http.StatusConflict,
 		Description: "",
 	}
 	StatusInternalServerError = Error{
