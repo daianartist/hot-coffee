@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"hot-coffee/internal/dal"
-	util "hot-coffee/internal/util"
 	"hot-coffee/internal/handler"
 	"hot-coffee/internal/service"
+	util "hot-coffee/internal/util"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -27,6 +27,10 @@ func main() {
 	menuService := service.NewMenuService(menuRepo)
 	menuHandler := handler.NewMenuHandler(menuService)
 	menuHandler.Register(mux)
+
+	orderService := service.NewOrderService(orderRepo, menuRepo, inventoryRepo)
+	orderHandler := handler.NewOrderHandler(orderService)
+	orderHandler.Register(mux)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

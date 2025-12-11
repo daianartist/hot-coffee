@@ -14,5 +14,21 @@
         "quantity": 200
       }
     ]
+  },
+  {
+    "product_id": "berry tea",
+    "name": "Berry Tea",
+    "description": "berry tea with seasonal berries",
+    "price": 2.1,
+    "ingredients": [
+      {
+        "ingredient_id": "tea",
+        "quantity": 1
+      },
+      {
+        "ingredient_id": "raspberry",
+        "quantity": 50
+      }
+    ]
   }
 ]

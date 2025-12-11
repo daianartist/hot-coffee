@@ -4,5 +4,23 @@
     "name": "Milk",
     "quantity": 5000,
     "unit": "ml"
+  },
+  {
+    "ingredient_id": "lemon",
+    "name": "Lemon",
+    "quantity": 500,
+    "unit": "g"
+  },
+  {
+    "ingredient_id": "tea",
+    "name": "Tea",
+    "quantity": 998,
+    "unit": "g"
+  },
+  {
+    "ingredient_id": "raspberry",
+    "name": "Raspberry",
+    "quantity": 400,
+    "unit": "g"
   }
 ]
