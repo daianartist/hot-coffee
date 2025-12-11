@@ -1,122 +1,74 @@
-package main
+package cmd
 
 import (
-	"encoding/json"
-	"flag"
 	"fmt"
-	"hot-coffee/internal/dal"
-	"hot-coffee/internal/handler"
-	"hot-coffee/internal/service"
-	util "hot-coffee/internal/util"
-	"hot-coffee/models"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+
+	"hot-coffee/internal/core"
+	"hot-coffee/internal/dal"
+	"hot-coffee/internal/handler"
+	"hot-coffee/internal/service"
 )
 
-func main() {
-	flag.Parse()
-
-	if *util.HelpFlag {
-		util.PrintUsage()
-		return
+// Launch инициализирует зависимости и запускает HTTP‑сервер.
+func Launch() {
+	err := core.ParseFlags()
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	if !util.IsValidPortString(*util.PortFlag) {
-		fmt.Println("invalid port: must be between 1025 and 65535")
-		return
+	logger := core.SetupLogger()
+	slog.SetDefault(logger)
+
+	invShop, err := dal.NewOrderShop(filepath.Join(core.Dir, "inventory.json"))
+	if err != nil {
+		logger.Error(err.Error())
+		os.Exit(1)
+	}
+	menuShop, err := dal.NewOrderShop(filepath.Join(core.Dir, "menu_items.json"))
+	if err != nil {
+		logger.Error(err.Error())
+		os.Exit(1)
+	}
+	orderShop, err := dal.NewOrderShop(filepath.Join(core.Dir, "orders.json"))
+	if err != nil {
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 
-	if err := util.InitDataDirectory(*util.DataDirFlag); err != nil {
-		fmt.Println("failed to initialize data directory:", err)
-		return
+	invRepo := dal.NewInvRepo(invShop, logger)
+	menuRepo := dal.NewMenuRepo(menuShop, logger)
+	orderRepo := dal.NewOrderRepo(orderShop, logger)
+
+	invSvc := service.NewInvService(invRepo, logger)
+	menuSvc := service.NewMenuService(menuRepo, invSvc, logger)
+	orderSvc := service.NewOrderService(orderRepo, menuSvc, invSvc, logger)
+
+	// перекрестные зависимости
+	invSvc.SetMenuService(menuSvc)
+	menuSvc.SetOrderService(orderSvc)
+
+	invHandler := handler.NewInvHandler(invSvc, logger)
+	menuHandler := handler.NewMenuHandler(menuSvc, logger)
+	orderHandler := handler.NewOrderHandler(orderSvc, menuSvc, invSvc, logger)
+
+	mux := handler.Router(orderHandler, menuHandler, invHandler)
+
+	server := &http.Server{
+		Addr:    fmt.Sprintf(":%d", core.Port),
+		Handler: mux,
 	}
-
-	dataDir := *util.DataDirFlag
-
-	mux := http.NewServeMux()
-
-	// Use dynamic dataDir instead of hardcoded "data"
-	orderRepo := dal.NewFileOrderRepository(filepath.Join(dataDir, "orders.json"))
-	menuRepo := dal.NewFileMenuRepository(filepath.Join(dataDir, "menu_items.json"))
-	inventoryRepo := dal.NewFileInventoryRepository(filepath.Join(dataDir, "inventory.json"))
-
-	inventoryService := service.NewInventoryService(inventoryRepo)
-	inventoryHandler := handler.NewInventoryHandler(inventoryService)
-	inventoryHandler.Register(mux)
-
-	menuService := service.NewMenuService(menuRepo)
-	menuHandler := handler.NewMenuHandler(menuService)
-	menuHandler.Register(mux)
-
-	orderService := service.NewOrderService(orderRepo, menuRepo, inventoryRepo)
-	orderHandler := handler.NewOrderHandler(orderService)
-	orderHandler.Register(mux)
-
-	reportService := service.NewReportService(orderRepo, menuRepo)
-	reportHandler := handler.NewReportHandler(reportService)
-	reportHandler.Register(mux)
-
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
-			"status": "ok",
-		})
-	})
-
-	// tests
-	mux.HandleFunc("/test-json", func(w http.ResponseWriter, r *http.Request) {
-		var data map[string]interface{}
-
-		err := util.ReadJSON(filepath.Join(dataDir, "test.json"), &data)
-		if err != nil {
-			http.Error(w, "ReadJSON error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		json.NewEncoder(w).Encode(data)
-	})
-
-	// DEBUG CREATE ORDER
-	mux.HandleFunc("/debug/add-order", func(w http.ResponseWriter, r *http.Request) {
-		var o models.Order
-		if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
-			http.Error(w, "bad json", http.StatusBadRequest)
-			return
-		}
-
-		if err := orderRepo.Save(o); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		json.NewEncoder(w).Encode(o)
-	})
-
-	// DEBUG DELETE ORDER
-	mux.HandleFunc("/debug/delete-order", func(w http.ResponseWriter, r *http.Request) {
-		id := r.URL.Query().Get("id")
-		if id == "" {
-			http.Error(w, "missing id", http.StatusBadRequest)
-			return
-		}
-
-		if err := orderRepo.Delete(id); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		json.NewEncoder(w).Encode(map[string]string{"deleted": id})
-	})
-
-	// Use port from flag instead of hardcoded :9090
-	addr := ":" + *util.PortFlag
-	slog.Info("starting server", "addr", addr, "data_dir", dataDir)
-
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		slog.Error("server failed", "err", err)
-		fmt.Println("server failed:", err)
+	logger.Info(
+		"starting http server",
+		slog.Int("port", core.Port),
+		slog.String("dir", core.Dir),
+	)
+	if err := server.ListenAndServe(); err != nil {
+		logger.Error("http server stopped", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
