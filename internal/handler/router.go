@@ -201,16 +201,27 @@ type contextKey string
 const pathValueKey contextKey = "pathValue"
 
 func setPathValue(ctx context.Context, key, value string) context.Context {
-	values := make(map[string]string)
-	if existing, ok := ctx.Value(pathValueKey).(map[string]string); ok {
-		values = existing
+	newMap := make(map[string]string)
+	
+	v := ctx.Value(pathValueKey)
+	if v != nil {
+		if values, ok := v.(map[string]string); ok {
+			for k, val := range values {
+				newMap[k] = val
+			}
+		}
 	}
-	values[key] = value
-	return context.WithValue(ctx, pathValueKey, values)
+	
+	newMap[key] = value
+	return context.WithValue(ctx, pathValueKey, newMap)
 }
 
 func GetPathValue(ctx context.Context, key string) string {
-	if values, ok := ctx.Value(pathValueKey).(map[string]string); ok {
+	v := ctx.Value(pathValueKey)
+	if v == nil {
+		return ""
+	}
+	if values, ok := v.(map[string]string); ok {
 		return values[key]
 	}
 	return ""
