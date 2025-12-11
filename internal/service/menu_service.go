@@ -27,6 +27,7 @@ type MenuService interface {
 var (
 	ErrMenuItemAlreadyExists = errors.New("menu item already exists")
 	ErrMenuItemNotFound      = errors.New("menu item not found")
+	ErrIngredientNotFound    = errors.New("one or more ingredients not found")
 )
 
 type menuService struct {
@@ -48,6 +49,8 @@ func (s *menuService) SetOrderService(orderService OrderService) {
 	s.orderService = orderService
 }
 
+// ...existing code...
+
 func (s menuService) CreateMenuItems(items *[]models.MenuItem) (*models.MenuItem, error) {
 	s.log.Info("CreateMenuItems called")
 
@@ -60,21 +63,35 @@ func (s menuService) CreateMenuItems(items *[]models.MenuItem) (*models.MenuItem
 }
 
 func (s menuService) CreateMenuItem(item *models.MenuItem) error {
-	s.log.Info("CreateMenuItem called")
+	s.log.Info("CreateMenuItem called", "id", item.ID)
 
+	// Проверяем есть ли уже элемент меню
 	existingItem, err := s.menuRepo.Get(item.ID)
 	if err != nil {
-		s.log.Error("failed to check existing menu item")
+		s.log.Error("failed to check existing menu item", "error", err)
 		return err
 	}
-
 	if existingItem != nil {
-		s.log.Error("menu item already exists")
+		s.log.Error("menu item already exists", "id", item.ID)
 		return ErrMenuItemAlreadyExists
 	}
 
+	// Проверяем существование ингредиентов через инвентарный сервис (если он подключён)
+	if s.invService != nil {
+		ok, err := s.invService.CheckIngredients(item.Ingredients, 0)
+		if err != nil {
+			s.log.Error("failed to validate ingredients existence", "error", err)
+			return err
+		}
+		if !ok {
+			s.log.Error("one or more ingredients not found for menu item", "id", item.ID)
+			return ErrIngredientNotFound
+		}
+	}
+
+	// Создаём элемент меню в репозитории
 	if err := s.menuRepo.Create(item); err != nil {
-		s.log.Error("failed to create menu item")
+		s.log.Error("failed to create menu item", "error", err)
 		return err
 	}
 
@@ -82,11 +99,11 @@ func (s menuService) CreateMenuItem(item *models.MenuItem) error {
 }
 
 func (s menuService) GetMenuItem(id string) (*models.MenuItem, error) {
-	s.log.Info("GetMenuItem called")
+	s.log.Info("GetMenuItem called", "id", id)
 
 	item, err := s.menuRepo.Get(id)
 	if err != nil {
-		s.log.Error("failed to get menu item")
+		s.log.Error("failed to get menu item", "error", err)
 		return nil, err
 	}
 
@@ -98,7 +115,7 @@ func (s menuService) GetAllMenuItems() (*[]models.MenuItem, error) {
 
 	items, err := s.menuRepo.GetAll()
 	if err != nil {
-		s.log.Error("failed to get all menu items")
+		s.log.Error("failed to get all menu items", "error", err)
 		return nil, err
 	}
 
@@ -107,25 +124,62 @@ func (s menuService) GetAllMenuItems() (*[]models.MenuItem, error) {
 
 func (s menuService) GetAvailableMenuItems() (*[]models.MenuItem, error) {
 	s.log.Info("GetAvailableMenuItems called")
-	return nil, nil
+
+	items, err := s.menuRepo.GetAll()
+	if err != nil {
+		s.log.Error("failed to load menu items", "error", err)
+		return nil, err
+	}
+
+	// Если инв-сервис не настроен — считаем все элементы доступными
+	if s.invService == nil {
+		return items, nil
+	}
+
+	available := make([]models.MenuItem, 0)
+	for _, it := range *items {
+		ok, err := s.invService.CheckIngredients(it.Ingredients, 1)
+		if err != nil {
+			// логируем и пропускаем элемент при ошибке проверки ингредиентов
+			s.log.Error("failed to check ingredients for menu item", "id", it.ID, "error", err)
+			continue
+		}
+		if ok {
+			available = append(available, it)
+		}
+	}
+
+	return &available, nil
 }
 
 func (s menuService) UpdateMenuItem(id string, item *models.MenuItem) error {
-	s.log.Info("UpdateMenuItem called")
+	s.log.Info("UpdateMenuItem called", "id", id)
 
 	existingItem, err := s.menuRepo.Get(id)
 	if err != nil {
-		s.log.Error("failed to check existing menu item")
+		s.log.Error("failed to check existing menu item", "error", err)
 		return err
 	}
-
 	if existingItem == nil {
-		s.log.Error("menu item not found")
+		s.log.Error("menu item not found", "id", id)
 		return ErrMenuItemNotFound
 	}
 
+	// Проверяем существование ингредиентов перед обновлением
+	if s.invService != nil {
+		ok, err := s.invService.CheckIngredients(item.Ingredients, 0)
+		if err != nil {
+			s.log.Error("failed to validate ingredients existence during update", "error", err)
+			return err
+		}
+		if !ok {
+			s.log.Error("one or more ingredients not found for menu item update", "id", id)
+			return ErrIngredientNotFound
+		}
+	}
+
 	if err := s.menuRepo.Update(item); err != nil {
-		s.log.Error("failed to update menu item")
+		s.log.Error("failed to update menu item", "error", err)
 		return err
 	}
 
@@ -133,25 +187,26 @@ func (s menuService) UpdateMenuItem(id string, item *models.MenuItem) error {
 }
 
 func (s menuService) DeleteMenuItem(id string) error {
-	s.log.Info("DeleteMenuItem called")
+	s.log.Info("DeleteMenuItem called", "id", id)
 
 	existingItem, err := s.menuRepo.Get(id)
 	if err != nil {
-		s.log.Error("failed to check existing menu item")
+		s.log.Error("failed to check existing menu item", "error", err)
 		return err
 	}
-
 	if existingItem == nil {
-		s.log.Error("menu item not found")
+		s.log.Error("menu item not found", "id", id)
 		return ErrMenuItemNotFound
 	}
 
+	// запрет удаления, если блюдо используется в заказах
 	if s.orderService != nil && s.orderService.IsMenuItemUsed(id) {
+		s.log.Error("cannot delete menu item used in orders", "id", id)
 		return errors.New("cannot delete menu item used in orders")
 	}
 
 	if err := s.menuRepo.Delete(id); err != nil {
-		s.log.Error("failed to delete menu item")
+		s.log.Error("failed to delete menu item", "error", err)
 		return err
 	}
 
@@ -159,49 +214,49 @@ func (s menuService) DeleteMenuItem(id string) error {
 }
 
 func (s menuService) IsMenuAvailable(id string, quantity int) (bool, error) {
-	s.log.Info("IsMenuAvailable called")
+	s.log.Info("IsMenuAvailable called", "id", id, "quantity", quantity)
 
 	item, err := s.menuRepo.Get(id)
 	if err != nil {
-		s.log.Error("failed to get menu item")
+		s.log.Error("failed to get menu item", "error", err)
 		return false, err
 	}
-
 	if item == nil {
-		s.log.Error("menu item not found")
 		return false, ErrMenuItemNotFound
+	}
+
+	if s.invService == nil {
+		// если инв-сервис отсутствует — считаем доступным
+		return true, nil
 	}
 
 	ok, err := s.invService.CheckIngredients(item.Ingredients, quantity)
 	if err != nil {
-		s.log.Error("failed to check ingredients availability")
+		s.log.Error("failed to check ingredients availability", "error", err)
 		return false, err
 	}
 
-	if !ok {
-		s.log.Error("ingredients not available")
-		return false, nil
-	}
-
-	return true, nil
+	return ok, nil
 }
 
 func (s menuService) PrepareMenu(id string, quantity int) error {
-	s.log.Info("PrepareMenu called")
+	s.log.Info("PrepareMenu called", "id", id, "quantity", quantity)
 
 	item, err := s.menuRepo.Get(id)
 	if err != nil {
-		s.log.Error("failed to get menu item")
+		s.log.Error("failed to get menu item", "error", err)
 		return err
 	}
-
 	if item == nil {
-		s.log.Error("menu item not found")
 		return ErrMenuItemNotFound
 	}
 
+	if s.invService == nil {
+		return errors.New("inventory service not configured")
+	}
+
 	if err := s.invService.DeductIngredients(item.Ingredients, quantity); err != nil {
-		s.log.Error("failed to use ingredients")
+		s.log.Error("failed to deduct ingredients", "error", err)
 		return err
 	}
 
@@ -209,9 +264,15 @@ func (s menuService) PrepareMenu(id string, quantity int) error {
 }
 
 func (s menuService) GetPriceByID(id string) (float64, error) {
+	s.log.Info("GetPriceByID called", "id", id)
+
 	menuItem, err := s.menuRepo.Get(id)
 	if err != nil {
+		s.log.Error("failed to get menu item price", "error", err)
 		return 0, err
+	}
+	if menuItem == nil {
+		return 0, ErrMenuItemNotFound
 	}
 	return menuItem.Price, nil
 }
@@ -219,17 +280,17 @@ func (s menuService) GetPriceByID(id string) (float64, error) {
 func (s menuService) IsIngredientUsed(id string) bool {
 	items, err := s.menuRepo.GetAll()
 	if err != nil {
+		s.log.Error("failed to get all menu items when checking ingredient usage", "error", err)
 		return false
 	}
 
 	for _, item := range *items {
-		for _, ingredient := range item.Ingredients {
-			if ingredient.IngredientID == id {
+		for _, ing := range item.Ingredients {
+			if ing.IngredientID == id {
 				return true
 			}
 		}
 	}
-
 	return false
 }
 

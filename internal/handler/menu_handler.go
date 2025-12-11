@@ -23,6 +23,8 @@ func NewMenuHandler(menuService service.MenuService, log *slog.Logger) *MenuHand
 	}
 }
 
+// ...existing code...
+
 func (h *MenuHandler) CreateMenuItem(w http.ResponseWriter, r *http.Request) {
 	h.log.Info("CreateMenuItem called")
 
@@ -47,14 +49,20 @@ func (h *MenuHandler) CreateMenuItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.menuService.CreateMenuItem(&item); err != nil {
-		if err == service.ErrMenuItemAlreadyExists {
+		switch err {
+		case service.ErrMenuItemAlreadyExists:
 			h.log.Error("menu item already exists", slog.String("id", item.ID))
 			writeErrorResponse(w, http.StatusBadRequest, "menu item already exists")
 			return
+		case service.ErrIngredientNotFound:
+			h.log.Error("ingredient not found for menu item", slog.String("id", item.ID))
+			writeErrorResponse(w, http.StatusBadRequest, "one or more ingredients not found")
+			return
+		default:
+			h.log.Error("failed to create menu item", slog.Any("error", err))
+			writeErrorResponse(w, http.StatusInternalServerError, "Failed to create menu item")
+			return
 		}
-		h.log.Error("failed to create menu item", slog.Any("error", err))
-		writeErrorResponse(w, http.StatusInternalServerError, "Failed to create menu item")
-		return
 	}
 
 	h.log.Info("menu item created", slog.Any("item", item))
@@ -122,14 +130,20 @@ func (h *MenuHandler) PutMenuItem(w http.ResponseWriter, r *http.Request) {
 
 	item.ID = id
 	if err := h.menuService.UpdateMenuItem(id, &item); err != nil {
-		if err == service.ErrMenuItemNotFound {
+		switch err {
+		case service.ErrMenuItemNotFound:
 			h.log.Error("menu item not found", slog.String("id", id))
 			writeErrorResponse(w, http.StatusNotFound, fmt.Sprintf("Menu item not found: %s", id))
 			return
+		case service.ErrIngredientNotFound:
+			h.log.Error("ingredient not found for menu item update", slog.String("id", id))
+			writeErrorResponse(w, http.StatusBadRequest, "one or more ingredients not found")
+			return
+		default:
+			h.log.Error("failed to update menu item", slog.Any("error", err))
+			writeErrorResponse(w, http.StatusInternalServerError, "Failed to update menu item")
+			return
 		}
-		h.log.Error("failed to update menu item", slog.Any("error", err))
-		writeErrorResponse(w, http.StatusInternalServerError, "Failed to update menu item")
-		return
 	}
 
 	h.log.Info("menu item updated", slog.Any("item", item))
@@ -149,14 +163,16 @@ func (h *MenuHandler) DeleteMenuItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.menuService.DeleteMenuItem(id); err != nil {
-		if err == service.ErrMenuItemNotFound {
+		switch err {
+		case service.ErrMenuItemNotFound:
 			h.log.Error("menu item not found", slog.String("id", id))
 			writeErrorResponse(w, http.StatusNotFound, fmt.Sprintf("Menu item not found: %s", id))
 			return
+		default:
+			h.log.Error("failed to delete menu item", slog.Any("error", err))
+			writeErrorResponse(w, http.StatusInternalServerError, "Failed to delete menu item")
+			return
 		}
-		h.log.Error("failed to delete menu item", slog.Any("error", err))
-		writeErrorResponse(w, http.StatusInternalServerError, "Failed to delete menu item")
-		return
 	}
 
 	h.log.Info("menu item deleted", slog.String("id", id))
