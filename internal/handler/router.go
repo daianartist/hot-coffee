@@ -202,7 +202,7 @@ const pathValueKey contextKey = "pathValue"
 
 func setPathValue(ctx context.Context, key, value string) context.Context {
 	newMap := make(map[string]string)
-	
+
 	v := ctx.Value(pathValueKey)
 	if v != nil {
 		if values, ok := v.(map[string]string); ok {
@@ -211,7 +211,7 @@ func setPathValue(ctx context.Context, key, value string) context.Context {
 			}
 		}
 	}
-	
+
 	newMap[key] = value
 	return context.WithValue(ctx, pathValueKey, newMap)
 }
