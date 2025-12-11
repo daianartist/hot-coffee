@@ -25,7 +25,7 @@ func (h *ReportHandler) Register(mux *http.ServeMux) {
 // ----------------------------
 func (h *ReportHandler) handleTotalSales(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
+		util.SendError(w, util.StatusBadRequest, "method not allowed for this endpoint")
 		return
 	}
 
@@ -36,7 +36,7 @@ func (h *ReportHandler) handleTotalSales(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]float64{
+	writeJSONResponse(w, http.StatusOK, map[string]float64{
 		"total_sales": total,
 	})
 }
@@ -46,7 +46,7 @@ func (h *ReportHandler) handleTotalSales(w http.ResponseWriter, r *http.Request)
 // ----------------------------
 func (h *ReportHandler) handlePopularItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
+		util.SendError(w, util.StatusBadRequest, "method not allowed for this endpoint")
 		return
 	}
 
@@ -57,5 +57,5 @@ func (h *ReportHandler) handlePopularItems(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	writeJSON(w, http.StatusOK, items)
+	writeJSONResponse(w, http.StatusOK, items)
 }

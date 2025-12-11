@@ -2,144 +2,163 @@ package handler
 
 import (
 	"encoding/json"
-	"hot-coffee/internal/service"
-	util "hot-coffee/internal/util"
-	"hot-coffee/internal/validate"
-	"hot-coffee/models"
+	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
-	"strings"
+
+	"hot-coffee/internal/service"
+	"hot-coffee/models"
 )
 
 type MenuHandler struct {
-	svc service.MenuService
+	menuService service.MenuService
+	log         *slog.Logger
 }
 
-func NewMenuHandler(svc service.MenuService) *MenuHandler {
-	return &MenuHandler{svc: svc}
-}
-
-func (h *MenuHandler) Register(mux *http.ServeMux) {
-	mux.HandleFunc("/menu", h.handleCollection)
-	mux.HandleFunc("/menu/", h.handleItem)
-}
-
-// /menu (GET, POST).
-func (h *MenuHandler) handleCollection(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		h.getAll(w, r)
-	case http.MethodPost:
-		h.create(w, r)
-	default:
-		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
+func NewMenuHandler(menuService service.MenuService, log *slog.Logger) *MenuHandler {
+	return &MenuHandler{
+		menuService: menuService,
+		log:         log,
 	}
 }
 
-// /menu/{id} (GET, PUT, DELETE).
-func (h *MenuHandler) handleItem(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/menu/")
-	if id == "" {
-		util.SendError(w, util.StatusBadRequest, "missing id")
-		return
-	}
+func (h *MenuHandler) CreateMenuItem(w http.ResponseWriter, r *http.Request) {
+	h.log.Info("CreateMenuItem called")
 
-	switch r.Method {
-	case http.MethodGet:
-		h.getByID(w, r, id)
-	case http.MethodPut:
-		h.update(w, r, id)
-	case http.MethodDelete:
-		h.delete(w, r, id)
-	default:
-		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
-	}
-}
-
-func (h *MenuHandler) getAll(w http.ResponseWriter, _ *http.Request) {
-	items, err := h.svc.GetAll()
+	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		slog.Error("failed to fetch menu items", "err", err)
-		util.SendError(w, util.StatusInternalServerError, "failed to fetch menu items")
+		h.log.Error("failed to read request body", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, "Failed to read request body")
 		return
 	}
-	writeJSON(w, http.StatusOK, items)
+
+	var item models.MenuItem
+	if err := json.Unmarshal(data, &item); err != nil {
+		h.log.Error("invalid request body", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, "Invalid JSON format")
+		return
+	}
+
+	if err := item.IsValid(); err != nil {
+		h.log.Error("invalid menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if err := h.menuService.CreateMenuItem(&item); err != nil {
+		if err == service.ErrMenuItemAlreadyExists {
+			h.log.Error("menu item already exists", slog.String("id", item.ID))
+			writeErrorResponse(w, http.StatusBadRequest, "menu item already exists")
+			return
+		}
+		h.log.Error("failed to create menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to create menu item")
+		return
+	}
+
+	h.log.Info("menu item created", slog.Any("item", item))
+	writeJSONResponse(w, http.StatusCreated, item)
 }
 
-func (h *MenuHandler) getByID(w http.ResponseWriter, _ *http.Request, id string) {
-	item, err := h.svc.GetByID(id)
+func (h *MenuHandler) GetMenuItem(w http.ResponseWriter, r *http.Request) {
+	h.log.Info("GetMenuItem called")
+
+	id := GetPathValue(r.Context(), "id")
+	item, err := h.menuService.GetMenuItem(id)
 	if err != nil {
-		if err == util.ErrNotFound {
-			util.SendError(w, util.StatusNotFound, "menu item not found")
-			return
-		}
-		slog.Error("failed to get menu item", "err", err)
-		util.SendError(w, util.StatusInternalServerError, "failed to get menu item")
+		h.log.Error("failed to get menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to get menu item")
 		return
 	}
-	writeJSON(w, http.StatusOK, item)
+
+	if item == nil {
+		h.log.Error("menu item not found", slog.String("id", id))
+		writeErrorResponse(w, http.StatusNotFound, "Menu item not found")
+		return
+	}
+
+	h.log.Info("menu item retrieved", slog.Any("item", item))
+	writeJSONResponse(w, http.StatusOK, item)
 }
 
-func (h *MenuHandler) create(w http.ResponseWriter, r *http.Request) {
-	var input models.MenuItem
+func (h *MenuHandler) GetAllMenu(w http.ResponseWriter, r *http.Request) {
+	h.log.Info("GetAllMenu called")
 
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
+	items, err := h.menuService.GetAllMenuItems()
+	if err != nil {
+		h.log.Error("failed to get all menu items", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to get menu items")
 		return
 	}
 
-	// like check.Check_Menu in the sample
-	if !validate.ValidateMenuItem(w, input) {
-		return
-	}
-
-	if err := h.svc.Create(input); err != nil {
-		util.SendError(w, util.StatusBadRequest, err.Error())
-		return
-	}
-
-	slog.Info("menu item created", "product_id", input.ID)
-	writeJSON(w, http.StatusCreated, input)
+	h.log.Info("menu items retrieved", slog.Int("count", len(*items)))
+	writeJSONResponse(w, http.StatusOK, items)
 }
 
-func (h *MenuHandler) update(w http.ResponseWriter, r *http.Request, id string) {
-	var input models.MenuItem
+func (h *MenuHandler) PutMenuItem(w http.ResponseWriter, r *http.Request) {
+	h.log.Info("PutMenuItem called")
 
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
+	id := GetPathValue(r.Context(), "id")
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		h.log.Error("failed to read request body", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, "Failed to read request body")
 		return
 	}
 
-	input.ID = id
-
-	if !validate.ValidateMenuItem(w, input) {
+	var item models.MenuItem
+	if err := json.Unmarshal(data, &item); err != nil {
+		h.log.Error("invalid request body", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, "Invalid JSON format")
 		return
 	}
 
-	if err := h.svc.Update(input); err != nil {
-		if err == util.ErrNotFound {
-			util.SendError(w, util.StatusNotFound, "menu item not found")
+	if err := item.IsValid(); err != nil {
+		h.log.Error("invalid menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	item.ID = id
+	if err := h.menuService.UpdateMenuItem(id, &item); err != nil {
+		if err == service.ErrMenuItemNotFound {
+			h.log.Error("menu item not found", slog.String("id", id))
+			writeErrorResponse(w, http.StatusNotFound, fmt.Sprintf("Menu item not found: %s", id))
 			return
 		}
-		util.SendError(w, util.StatusBadRequest, err.Error())
+		h.log.Error("failed to update menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to update menu item")
 		return
 	}
 
-	slog.Info("menu item updated", "product_id", id)
-	writeJSON(w, http.StatusOK, input)
+	h.log.Info("menu item updated", slog.Any("item", item))
+	writeJSONResponse(w, http.StatusOK, item)
 }
 
-func (h *MenuHandler) delete(w http.ResponseWriter, _ *http.Request, id string) {
-	if err := h.svc.Delete(id); err != nil {
-		if err == util.ErrNotFound {
-			util.SendError(w, util.StatusNotFound, "menu item not found")
-			return
-		}
-		slog.Error("failed to delete menu item", "err", err)
-		util.SendError(w, util.StatusInternalServerError, "failed to delete menu item")
+func (h *MenuHandler) DeleteMenuItem(w http.ResponseWriter, r *http.Request) {
+	h.log.Info("DeleteMenuItem called")
+
+	id := GetPathValue(r.Context(), "id")
+
+	// запрещаем удаление используемых блюд
+	if h.menuService.IsMenuItemUsed(id) {
+		h.log.Error("cannot delete menu item used in orders", slog.String("id", id))
+		writeErrorResponse(w, http.StatusBadRequest, "cannot delete menu item used in orders")
 		return
 	}
 
-	// like their DeleteMenuItem: 204, no body
-	w.WriteHeader(http.StatusNoContent)
+	if err := h.menuService.DeleteMenuItem(id); err != nil {
+		if err == service.ErrMenuItemNotFound {
+			h.log.Error("menu item not found", slog.String("id", id))
+			writeErrorResponse(w, http.StatusNotFound, fmt.Sprintf("Menu item not found: %s", id))
+			return
+		}
+		h.log.Error("failed to delete menu item", slog.Any("error", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to delete menu item")
+		return
+	}
+
+	h.log.Info("menu item deleted", slog.String("id", id))
+	writeJSONResponse(w, http.StatusOK, response{Data: fmt.Sprintf("menu item deleted: %s", id)})
 }
