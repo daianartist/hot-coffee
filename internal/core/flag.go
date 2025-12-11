@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 var (
@@ -13,7 +14,6 @@ var (
 	Help bool
 )
 
-// ParseFlags парсит CLI-флаги и валидирует входные значения.
 func ParseFlags() error {
 	flag.IntVar(&Port, "port", 8080, "Port to listen on")
 	flag.StringVar(&Dir, "dir", "./data", "Directory to serve")
@@ -28,9 +28,26 @@ func ParseFlags() error {
 	}
 
 	Dir = filepath.Clean(Dir)
+
 	if Port < 1024 || Port > 49151 {
 		return fmt.Errorf("invalid port number")
 	}
+
+	parts := strings.Split(Dir, string(os.PathSeparator))
+	for _, p := range parts {
+		if p == ".." {
+			return fmt.Errorf("invalid --dir: directory traversal ('..') is not allowed")
+		}
+	}
+
+	info, err := os.Stat(Dir)
+	if err != nil {
+		return fmt.Errorf("invalid --dir: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("invalid --dir: path is not a directory")
+	}
+
 	return nil
 }
 
