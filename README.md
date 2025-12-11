@@ -2,7 +2,7 @@
 
 > A modern coffee shop management system built with Go
 
-## 📖 Overview
+##  Overview
 
 **hot-coffee** is a sophisticated coffee shop management system that simulates the backend operations of a real coffee shop. Built with clean architecture principles, it provides a RESTful API for managing orders, menu items, and inventory—all while maintaining data integrity and operational efficiency.
 
@@ -10,13 +10,13 @@ This system handles everything from order creation and fulfillment to inventory 
 
 ## ✨ Features
 
-- 🛒 **Order Management** - Create, update, close, and delete customer orders
-- 📋 **Menu System** - Manage menu items with prices, descriptions, and ingredient requirements
-- 📦 **Inventory Control** - Track ingredient stock levels and automatic deduction on order fulfillment
-- 📊 **Sales Analytics** - Generate reports on total sales and popular items
-- 🔄 **RESTful API** - Clean HTTP endpoints following REST principles
-- 📝 **Comprehensive Logging** - Built-in logging using Go's `log/slog` package
-- 🏗️ **Layered Architecture** - Separation of concerns with handler, service, and data layers
+-  **Order Management** - Create, update, close, and delete customer orders
+-  **Menu System** - Manage menu items with prices, descriptions, and ingredient requirements
+-  **Inventory Control** - Track ingredient stock levels and automatic deduction on order fulfillment
+-  **Sales Analytics** - Generate reports on total sales and popular items
+-  **RESTful API** - Clean HTTP endpoints following REST principles
+-  **Comprehensive Logging** - Built-in logging using Go's `log/slog` package
+-  **Layered Architecture** - Separation of concerns with handler, service, and data layers
 
 ## 🏛️ Architecture
 
@@ -44,7 +44,7 @@ The application follows a three-layered architecture pattern:
 └─────────────────────────────────────┘
 ```
 
-## 📁 Project Structure
+##  Project Structure
 
 ```
 hot-coffee/
@@ -75,7 +75,7 @@ hot-coffee/
 └── README.md
 ```
 
-## 🚀 Getting Started
+##  Getting Started
 
 ### Prerequisites
 
@@ -155,7 +155,7 @@ Options:
 | `GET` | `/reports/total-sales` | Get total sales amount |
 | `GET` | `/reports/popular-items` | Get popular menu items |
 
-## 💡 Example Requests
+##  Example Requests
 
 ### Create an Order
 
@@ -200,7 +200,7 @@ curl -X POST http://localhost:8080/menu \
   }'
 ```
 
-## 🎯 Key Features Explained
+##  Key Features Explained
 
 ### Automatic Inventory Management
 
@@ -246,13 +246,13 @@ go build -o hot-coffee ./...
 ## 📚 Learning Objectives
 
 This project teaches:
-- ✅ REST API design and implementation
-- ✅ JSON data handling
-- ✅ Layered software architecture
-- ✅ SOLID design principles
-- ✅ Logging best practices
-- ✅ Error handling and validation
-- ✅ File-based data persistence
+-  REST API design and implementation
+-  JSON data handling
+-  Layered software architecture
+-  SOLID design principles
+-  Logging best practices
+-  Error handling and validation
+-  File-based data persistence
 
 
 ## 🤝 Contributing
