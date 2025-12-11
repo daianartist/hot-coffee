@@ -3,7 +3,8 @@ package handler
 import (
 	"encoding/json"
 	"hot-coffee/internal/service"
-	util "hot-coffee/internal/util"
+	"hot-coffee/internal/util"
+	"hot-coffee/internal/validate"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -31,7 +32,7 @@ func (h *InventoryHandler) handleCollection(w http.ResponseWriter, r *http.Reque
 	case http.MethodPost:
 		h.create(w, r)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -39,7 +40,7 @@ func (h *InventoryHandler) handleCollection(w http.ResponseWriter, r *http.Reque
 func (h *InventoryHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/inventory/")
 	if id == "" {
-		http.Error(w, "missing id", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "missing id")
 		return
 	}
 
@@ -51,7 +52,7 @@ func (h *InventoryHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, id)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -59,7 +60,7 @@ func (h *InventoryHandler) getAll(w http.ResponseWriter, _ *http.Request) {
 	items, err := h.svc.GetAll()
 	if err != nil {
 		slog.Error("failed to fetch inventory", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to fetch inventory items")
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
@@ -69,11 +70,11 @@ func (h *InventoryHandler) getByID(w http.ResponseWriter, _ *http.Request, id st
 	item, err := h.svc.GetByID(id)
 	if err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "inventory item not found")
 			return
 		}
 		slog.Error("failed to get inventory item", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to get inventory item")
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
@@ -83,12 +84,19 @@ func (h *InventoryHandler) create(w http.ResponseWriter, r *http.Request) {
 	var input models.InventoryItem
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	// validate like check.Check_Inventory in the sample
+	if !validate.ValidateInventoryItem(w, input) {
+		// ValidateInventoryItem already wrote the error response
 		return
 	}
 
 	if err := h.svc.Create(input); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		// e.g. duplicate id or validation error from service
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -100,18 +108,23 @@ func (h *InventoryHandler) update(w http.ResponseWriter, r *http.Request, id str
 	var input models.InventoryItem
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
 	input.IngredientID = id
 
+	// optional: reuse same validation rules on update
+	if !validate.ValidateInventoryItem(w, input) {
+		return
+	}
+
 	if err := h.svc.Update(input); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "inventory item not found")
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -122,14 +135,15 @@ func (h *InventoryHandler) update(w http.ResponseWriter, r *http.Request, id str
 func (h *InventoryHandler) delete(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Delete(id); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "inventory item not found")
 			return
 		}
 		slog.Error("failed to delete inventory item", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to delete inventory item")
 		return
 	}
 
+	// you can do 204 with no body, but this is fine too
 	writeJSON(w, http.StatusOK, map[string]string{
 		"status":        "deleted",
 		"ingredient_id": id,

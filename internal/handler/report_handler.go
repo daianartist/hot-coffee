@@ -1,13 +1,11 @@
 package handler
 
 import (
+	"hot-coffee/internal/service"
+	util "hot-coffee/internal/util"
 	"log/slog"
 	"net/http"
-
-	"hot-coffee/internal/service"
 )
-
-// assumes writeJSON(w, status, v interface{}) already exists in this package
 
 type ReportHandler struct {
 	svc service.ReportService
@@ -22,16 +20,19 @@ func (h *ReportHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/reports/popular-items", h.handlePopularItems)
 }
 
+// ----------------------------
+// GET /reports/total-sales
+// ----------------------------
 func (h *ReportHandler) handleTotalSales(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
 	total, err := h.svc.TotalSales()
 	if err != nil {
 		slog.Error("failed to compute total sales", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to compute total sales")
 		return
 	}
 
@@ -40,16 +41,19 @@ func (h *ReportHandler) handleTotalSales(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// ----------------------------
+// GET /reports/popular-items
+// ----------------------------
 func (h *ReportHandler) handlePopularItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
 	items, err := h.svc.PopularItems()
 	if err != nil {
 		slog.Error("failed to compute popular items", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to compute popular items")
 		return
 	}
 

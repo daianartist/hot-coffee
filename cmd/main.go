@@ -16,21 +16,28 @@ import (
 )
 
 func main() {
-	port := flag.Int("port", 9090, "Port number.")
-	dir := flag.String("dir", "data", "Path to the data directory.")
-	help := flag.Bool("help", false, "Show this screen.")
-
 	flag.Parse()
 
-	if *help {
-		printHelp()
+	if *util.HelpFlag {
+		util.PrintUsage()
 		return
 	}
 
-	dataDir := *dir
+	if !util.IsValidPortString(*util.PortFlag) {
+		fmt.Println("invalid port: must be between 1025 and 65535")
+		return
+	}
+
+	if err := util.InitDataDirectory(*util.DataDirFlag); err != nil {
+		fmt.Println("failed to initialize data directory:", err)
+		return
+	}
+
+	dataDir := *util.DataDirFlag
 
 	mux := http.NewServeMux()
 
+	// Use dynamic dataDir instead of hardcoded "data"
 	orderRepo := dal.NewFileOrderRepository(filepath.Join(dataDir, "orders.json"))
 	menuRepo := dal.NewFileMenuRepository(filepath.Join(dataDir, "menu_items.json"))
 	inventoryRepo := dal.NewFileInventoryRepository(filepath.Join(dataDir, "inventory.json"))
@@ -58,6 +65,7 @@ func main() {
 		})
 	})
 
+	// tests
 	mux.HandleFunc("/test-json", func(w http.ResponseWriter, r *http.Request) {
 		var data map[string]interface{}
 
@@ -70,6 +78,7 @@ func main() {
 		json.NewEncoder(w).Encode(data)
 	})
 
+	// DEBUG CREATE ORDER
 	mux.HandleFunc("/debug/add-order", func(w http.ResponseWriter, r *http.Request) {
 		var o models.Order
 		if err := json.NewDecoder(r.Body).Decode(&o); err != nil {
@@ -101,7 +110,8 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]string{"deleted": id})
 	})
 
-	addr := fmt.Sprintf(":%d", *port)
+	// Use port from flag instead of hardcoded :9090
+	addr := ":" + *util.PortFlag
 	slog.Info("starting server", "addr", addr, "data_dir", dataDir)
 
 	if err := http.ListenAndServe(addr, mux); err != nil {
@@ -109,17 +119,4 @@ func main() {
 		fmt.Println("server failed:", err)
 		os.Exit(1)
 	}
-}
-
-func printHelp() {
-	fmt.Println(`Coffee Shop Management System
-
-Usage:
-  hot-coffee [--port <N>] [--dir <S>] 
-  hot-coffee --help
-
-Options:
-  --help       Show this screen.
-  --port N     Port number.
-  --dir S      Path to the data directory.`)
 }

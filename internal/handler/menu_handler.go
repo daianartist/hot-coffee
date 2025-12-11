@@ -2,8 +2,9 @@ package handler
 
 import (
 	"encoding/json"
-	util "hot-coffee/internal/util"
 	"hot-coffee/internal/service"
+	util "hot-coffee/internal/util"
+	"hot-coffee/internal/validate"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -31,7 +32,7 @@ func (h *MenuHandler) handleCollection(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.create(w, r)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -39,7 +40,7 @@ func (h *MenuHandler) handleCollection(w http.ResponseWriter, r *http.Request) {
 func (h *MenuHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/menu/")
 	if id == "" {
-		http.Error(w, "missing id", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "missing id")
 		return
 	}
 
@@ -51,7 +52,7 @@ func (h *MenuHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, id)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -59,7 +60,7 @@ func (h *MenuHandler) getAll(w http.ResponseWriter, _ *http.Request) {
 	items, err := h.svc.GetAll()
 	if err != nil {
 		slog.Error("failed to fetch menu items", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to fetch menu items")
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
@@ -69,11 +70,11 @@ func (h *MenuHandler) getByID(w http.ResponseWriter, _ *http.Request, id string)
 	item, err := h.svc.GetByID(id)
 	if err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "menu item not found")
 			return
 		}
 		slog.Error("failed to get menu item", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to get menu item")
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
@@ -83,12 +84,17 @@ func (h *MenuHandler) create(w http.ResponseWriter, r *http.Request) {
 	var input models.MenuItem
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	// like check.Check_Menu in the sample
+	if !validate.ValidateMenuItem(w, input) {
 		return
 	}
 
 	if err := h.svc.Create(input); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -100,18 +106,22 @@ func (h *MenuHandler) update(w http.ResponseWriter, r *http.Request, id string) 
 	var input models.MenuItem
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
 	input.ID = id
 
+	if !validate.ValidateMenuItem(w, input) {
+		return
+	}
+
 	if err := h.svc.Update(input); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "menu item not found")
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -122,13 +132,14 @@ func (h *MenuHandler) update(w http.ResponseWriter, r *http.Request, id string) 
 func (h *MenuHandler) delete(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Delete(id); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "menu item not found")
 			return
 		}
 		slog.Error("failed to delete menu item", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to delete menu item")
 		return
 	}
 
+	// like their DeleteMenuItem: 204, no body
 	w.WriteHeader(http.StatusNoContent)
 }

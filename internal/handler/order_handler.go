@@ -2,8 +2,9 @@ package handler
 
 import (
 	"encoding/json"
-	util "hot-coffee/internal/util"
 	"hot-coffee/internal/service"
+	util "hot-coffee/internal/util"
+	"hot-coffee/internal/validate"
 	"hot-coffee/models"
 	"log/slog"
 	"net/http"
@@ -33,7 +34,7 @@ func (h *OrderHandler) handleCollection(w http.ResponseWriter, r *http.Request) 
 	case http.MethodPost:
 		h.create(w, r)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -43,7 +44,7 @@ func (h *OrderHandler) handleCollection(w http.ResponseWriter, r *http.Request) 
 func (h *OrderHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/orders/")
 	if id == "" {
-		http.Error(w, "missing id", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "missing id")
 		return
 	}
 
@@ -62,7 +63,7 @@ func (h *OrderHandler) handleItem(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, id)
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		util.SendError(w, util.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -74,7 +75,7 @@ func (h *OrderHandler) getAll(w http.ResponseWriter, _ *http.Request) {
 	orders, err := h.svc.GetAll()
 	if err != nil {
 		slog.Error("failed to list orders", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to list orders")
 		return
 	}
 	writeJSON(w, http.StatusOK, orders)
@@ -84,11 +85,11 @@ func (h *OrderHandler) getByID(w http.ResponseWriter, _ *http.Request, id string
 	order, err := h.svc.GetByID(id)
 	if err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "order not found")
 			return
 		}
 		slog.Error("failed to get order", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to get order")
 		return
 	}
 	writeJSON(w, http.StatusOK, order)
@@ -97,13 +98,18 @@ func (h *OrderHandler) getByID(w http.ResponseWriter, _ *http.Request, id string
 func (h *OrderHandler) create(w http.ResponseWriter, r *http.Request) {
 	var input models.Order
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
+		return
+	}
+
+	// validate like check.Check_Orders in the sample
+	if !validate.ValidateOrder(w, input) {
 		return
 	}
 
 	newOrder, err := h.svc.Create(input)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -114,18 +120,23 @@ func (h *OrderHandler) create(w http.ResponseWriter, r *http.Request) {
 func (h *OrderHandler) update(w http.ResponseWriter, r *http.Request, id string) {
 	var input models.Order
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
 	input.ID = id
 
+	// reuse same validation rules for updates
+	if !validate.ValidateOrder(w, input) {
+		return
+	}
+
 	if err := h.svc.Update(input); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "order not found")
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -136,11 +147,11 @@ func (h *OrderHandler) update(w http.ResponseWriter, r *http.Request, id string)
 func (h *OrderHandler) delete(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Delete(id); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "order not found")
 			return
 		}
 		slog.Error("failed to delete order", "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		util.SendError(w, util.StatusInternalServerError, "failed to delete order")
 		return
 	}
 
@@ -150,10 +161,10 @@ func (h *OrderHandler) delete(w http.ResponseWriter, _ *http.Request, id string)
 func (h *OrderHandler) closeOrder(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Close(id); err != nil {
 		if err == util.ErrNotFound {
-			http.Error(w, "not found", http.StatusNotFound)
+			util.SendError(w, util.StatusNotFound, "order not found")
 			return
 		}
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		util.SendError(w, util.StatusBadRequest, err.Error())
 		return
 	}
 
