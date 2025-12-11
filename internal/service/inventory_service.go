@@ -3,10 +3,11 @@ package service
 import (
 	"errors"
 	"hot-coffee/internal/dal"
+	util "hot-coffee/internal/util"
 	"hot-coffee/models"
 )
 
-//  business logic for inventory.
+// business logic for inventory.
 type InventoryService interface {
 	GetAll() ([]models.InventoryItem, error)
 	GetByID(id string) (*models.InventoryItem, error)
@@ -38,13 +39,19 @@ func (s *inventoryService) Create(item models.InventoryItem) error {
 	if err := validateInventoryItem(item); err != nil {
 		return err
 	}
+
+	existing, err := s.repo.GetByID(item.IngredientID)
+	if err != nil && err != util.ErrNotFound {
+		return err
+	}
+	if err == nil && existing != nil {
+		return errors.New("inventory with this ingredient_id already exists")
+	}
+
 	return s.repo.Save(item)
 }
 
 func (s *inventoryService) Update(item models.InventoryItem) error {
-	if item.IngredientID == "" {
-		return errors.New("ingredient_id is required")
-	}
 	if err := validateInventoryItem(item); err != nil {
 		return err
 	}

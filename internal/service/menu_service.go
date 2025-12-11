@@ -38,8 +38,7 @@ func (s *menuService) Create(item models.MenuItem) error {
 	if err := validateMenuItem(item); err != nil {
 		return err
 	}
-
-	// optional: prevent duplicate IDs
+	
 	if item.ID != "" {
 		if _, err := s.repo.GetByID(item.ID); err == nil {
 			return errors.New("menu item with this id already exists")

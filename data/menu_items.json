@@ -30,5 +30,53 @@
         "quantity": 50
       }
     ]
+  },
+  {
+    "product_id": "",
+    "name": "Caffe Latte",
+    "description": "Espresso with steamed milk",
+    "price": 3.5,
+    "ingredients": [
+      {
+        "ingredient_id": "espresso_shot",
+        "quantity": 1
+      },
+      {
+        "ingredient_id": "milk",
+        "quantity": 200
+      }
+    ]
+  },
+  {
+    "product_id": "",
+    "name": "Blueberry Muffin",
+    "description": "Freshly baked muffin with blueberries",
+    "price": 2,
+    "ingredients": [
+      {
+        "ingredient_id": "flour",
+        "quantity": 100
+      },
+      {
+        "ingredient_id": "blueberries",
+        "quantity": 20
+      },
+      {
+        "ingredient_id": "sugar",
+        "quantity": 30
+      }
+    ]
+  },
+  {
+    "product_id": "",
+    "name": "Espresso",
+    "description": "Strong and bold coffee",
+    "price": 2.5,
+    "ingredients": [
+      {
+        "ingredient_id": "espresso_shot",
+        "quantity": 1
+      }
+    ]
   }
 ]
