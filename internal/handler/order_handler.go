@@ -2,7 +2,7 @@ package handler
 
 import (
 	"encoding/json"
-	"hot-coffee/internal/dal"
+	util "hot-coffee/internal/util"
 	"hot-coffee/internal/service"
 	"hot-coffee/models"
 	"log/slog"
@@ -83,7 +83,7 @@ func (h *OrderHandler) getAll(w http.ResponseWriter, _ *http.Request) {
 func (h *OrderHandler) getByID(w http.ResponseWriter, _ *http.Request, id string) {
 	order, err := h.svc.GetByID(id)
 	if err != nil {
-		if err == dal.ErrNotFound {
+		if err == util.ErrNotFound {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
@@ -121,7 +121,7 @@ func (h *OrderHandler) update(w http.ResponseWriter, r *http.Request, id string)
 	input.ID = id
 
 	if err := h.svc.Update(input); err != nil {
-		if err == dal.ErrNotFound {
+		if err == util.ErrNotFound {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
@@ -135,7 +135,7 @@ func (h *OrderHandler) update(w http.ResponseWriter, r *http.Request, id string)
 
 func (h *OrderHandler) delete(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Delete(id); err != nil {
-		if err == dal.ErrNotFound {
+		if err == util.ErrNotFound {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
@@ -149,7 +149,7 @@ func (h *OrderHandler) delete(w http.ResponseWriter, _ *http.Request, id string)
 
 func (h *OrderHandler) closeOrder(w http.ResponseWriter, _ *http.Request, id string) {
 	if err := h.svc.Close(id); err != nil {
-		if err == dal.ErrNotFound {
+		if err == util.ErrNotFound {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}

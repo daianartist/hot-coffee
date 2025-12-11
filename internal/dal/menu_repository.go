@@ -47,7 +47,7 @@ func (r *FileMenuRepository) GetByID(id string) (*models.MenuItem, error) {
 		}
 	}
 
-	return nil, ErrNotFound
+	return nil, util.ErrNotFound
 }
 
 func (r *FileMenuRepository) Save(item models.MenuItem) error {
@@ -82,7 +82,7 @@ func (r *FileMenuRepository) Update(item models.MenuItem) error {
 	}
 
 	if !updated {
-		return ErrNotFound
+		return util.ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, list)
@@ -109,7 +109,7 @@ func (r *FileMenuRepository) Delete(id string) error {
 	}
 
 	if !found {
-		return ErrNotFound
+		return util.ErrNotFound
 	}
 
 	return util.WriteJSON(r.Path, newList)

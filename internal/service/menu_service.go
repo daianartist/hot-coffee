@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	util "hot-coffee/internal/util"
 	"hot-coffee/internal/dal"
 	"hot-coffee/models"
 )
@@ -42,7 +43,7 @@ func (s *menuService) Create(item models.MenuItem) error {
 	if item.ID != "" {
 		if _, err := s.repo.GetByID(item.ID); err == nil {
 			return errors.New("menu item with this id already exists")
-		} else if err != dal.ErrNotFound {
+		} else if err != util.ErrNotFound {
 			return err
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"hot-coffee/internal/dal"
+	util "hot-coffee/internal/util"
 	"hot-coffee/models"
 	"time"
 )
@@ -56,7 +57,7 @@ func (s *orderService) Create(order models.Order) (*models.Order, error) {
 	for _, item := range order.Items {
 		menuItem, err := s.menuRepo.GetByID(item.ProductID)
 		if err != nil {
-			if err == dal.ErrNotFound {
+			if err == util.ErrNotFound {
 				return nil, fmt.Errorf("invalid product ID in order items: %s", item.ProductID)
 			}
 			return nil, err
@@ -73,7 +74,7 @@ func (s *orderService) Create(order models.Order) (*models.Order, error) {
 	for ingredientID, needed := range requiredIngredients {
 		invItem, err := s.inventoryRepo.GetByID(ingredientID)
 		if err != nil {
-			if err == dal.ErrNotFound {
+			if err == util.ErrNotFound {
 				return nil, fmt.Errorf("ingredient '%s' not found in inventory", ingredientID)
 			}
 			return nil, err
