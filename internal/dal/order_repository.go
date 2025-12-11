@@ -1,103 +1,167 @@
 package dal
 
 import (
-	"errors"
-	"hot-coffee/internal/util"
+	"fmt"
+	"log/slog"
+
 	"hot-coffee/models"
-	"sync"
 )
 
-type OrderRepository interface {
-	GetAll() ([]models.Order, error)
-	GetByID(id string) (*models.Order, error)
-	Save(order models.Order) error
-	Update(order models.Order) error
+type OrderRepo interface {
+	Create(order *models.Order) error
+	Get(id string) (*models.Order, error)
+	GetAll() (*[]models.Order, error)
+	Update(order *models.Order) error
 	Delete(id string) error
+	Close(id string) error
 }
 
-type FileOrderRepository struct {
-	Path string
-	mu   sync.Mutex
+type orderRepo struct {
+	storage *JSONStorage
+	log     *slog.Logger
 }
 
-func NewFileOrderRepository(path string) *FileOrderRepository {
-	return &FileOrderRepository{Path: path}
+func NewOrderRepo(storage *JSONStorage, log *slog.Logger) *orderRepo {
+	return &orderRepo{
+		storage: storage,
+		log:     log,
+	}
 }
 
-func (r *FileOrderRepository) GetAll() ([]models.Order, error) {
-	var list []models.Order
-	err := util.ReadJSON(r.Path, &list)
-	return list, err
+func (r *orderRepo) loadOrders() (*[]models.Order, error) {
+	var orders []models.Order
+	if err := r.storage.Retrieve(&orders); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return &orders, nil
 }
 
-func (r *FileOrderRepository) GetByID(id string) (*models.Order, error) {
-	list, err := r.GetAll()
+func (r *orderRepo) saveOrders(orders *[]models.Order) error {
+	if err := r.storage.Save(orders); err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return nil
+}
+
+func (r *orderRepo) Create(order *models.Order) error {
+	r.log.Info("creating new order", "order_id", order.ID)
+
+	orders, err := r.loadOrders()
 	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
+		return err
+	}
+
+	*orders = append(*orders, *order)
+
+	if err := r.saveOrders(orders); err != nil {
+		r.log.Error("failed to save new order", "error", err, "order_id", order.ID)
+		return err
+	}
+
+	return nil
+}
+
+func (r *orderRepo) Get(id string) (*models.Order, error) {
+	r.log.Info("retrieving order", "order_id", id)
+
+	orders, err := r.loadOrders()
+	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
 		return nil, err
 	}
 
-	for _, o := range list {
-		if o.ID == id {
-			return &o, nil
+	for _, order := range *orders {
+		if order.ID == id {
+			orderCopy := order
+			return &orderCopy, nil
 		}
 	}
 
-	return nil, errors.New("order not found")
+	return nil, nil
 }
 
-func (r *FileOrderRepository) Save(order models.Order) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *orderRepo) GetAll() (*[]models.Order, error) {
+	r.log.Info("retrieving all orders")
 
-	list, err := r.GetAll()
+	orders, err := r.loadOrders()
 	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
+		return nil, err
+	}
+
+	return orders, nil
+}
+
+func (r *orderRepo) Update(order *models.Order) error {
+	r.log.Info("updating order", "order_id", order.ID)
+
+	orders, err := r.loadOrders()
+	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
 		return err
 	}
 
-	list = append(list, order)
-	return util.WriteJSON(r.Path, list)
-}
-
-func (r *FileOrderRepository) Update(order models.Order) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	list, err := r.GetAll()
-	if err != nil {
-		return err
-	}
-
-	updated := false
-	for i, o := range list {
-		if o.ID == order.ID {
-			list[i] = order
-			updated = true
+	for i := range *orders {
+		if (*orders)[i].ID == order.ID {
+			(*orders)[i] = *order
 			break
 		}
 	}
 
-	if !updated {
-		return errors.New("order not found")
-	}
-
-	return util.WriteJSON(r.Path, list)
-}
-
-func (r *FileOrderRepository) Delete(id string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	list, err := r.GetAll()
-	if err != nil {
+	if err := r.saveOrders(orders); err != nil {
+		r.log.Error("failed to save updated order", "error", err, "order_id", order.ID)
 		return err
 	}
 
-	newList := []models.Order{}
-	for _, o := range list {
-		if o.ID != id {
-			newList = append(newList, o)
+	return nil
+}
+
+func (r *orderRepo) Delete(id string) error {
+	r.log.Info("deleting order", "order_id", id)
+
+	orders, err := r.loadOrders()
+	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
+		return err
+	}
+
+	for i := range *orders {
+		if (*orders)[i].ID == id {
+			lastIdx := len(*orders) - 1
+			(*orders)[i] = (*orders)[lastIdx]
+			*orders = (*orders)[:lastIdx]
+			break
 		}
 	}
 
-	return util.WriteJSON(r.Path, newList)
+	if err := r.saveOrders(orders); err != nil {
+		r.log.Error("failed to save orders after deletion", "error", err, "order_id", id)
+		return err
+	}
+
+	return nil
+}
+
+func (r *orderRepo) Close(id string) error {
+	r.log.Info("closing order", "order_id", id)
+
+	orders, err := r.loadOrders()
+	if err != nil {
+		r.log.Error("failed to load orders", "error", err)
+		return err
+	}
+
+	for i := range *orders {
+		if (*orders)[i].ID == id {
+			(*orders)[i].Status = "closed"
+			break
+		}
+	}
+
+	if err := r.saveOrders(orders); err != nil {
+		r.log.Error("failed to save orders after closing", "error", err, "order_id", id)
+		return err
+	}
+	return nil
 }

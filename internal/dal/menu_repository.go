@@ -1,116 +1,160 @@
 package dal
 
 import (
-	"hot-coffee/internal/util"
+	"fmt"
+	"log/slog"
+
 	"hot-coffee/models"
-	"sync"
 )
 
-type MenuRepository interface {
-	GetAll() ([]models.MenuItem, error)
-	GetByID(id string) (*models.MenuItem, error)
-	Save(item models.MenuItem) error
-	Update(item models.MenuItem) error
+type MenuRepo interface {
+	Create(item *models.MenuItem) error
+	Get(id string) (*models.MenuItem, error)
+	GetAll() (*[]models.MenuItem, error)
+	Update(item *models.MenuItem) error
 	Delete(id string) error
+	GetRequiredIngredients(id string) (*[]models.MenuItemIngredient, error)
 }
 
-type FileMenuRepository struct {
-	Path string
-	mu   sync.Mutex
+type menuRepo struct {
+	storage *JSONStorage
+	log     *slog.Logger
 }
 
-func NewFileMenuRepository(path string) *FileMenuRepository {
-	return &FileMenuRepository{Path: path}
-}
-
-func (r *FileMenuRepository) GetAll() ([]models.MenuItem, error) {
-	var list []models.MenuItem
-	if err := util.ReadJSON(r.Path, &list); err != nil {
-		return nil, err
+func NewMenuRepo(storage *JSONStorage, log *slog.Logger) *menuRepo {
+	return &menuRepo{
+		storage: storage,
+		log:     log,
 	}
-	if list == nil {
-		list = []models.MenuItem{}
-	}
-	return list, nil
 }
 
-func (r *FileMenuRepository) GetByID(id string) (*models.MenuItem, error) {
-	list, err := r.GetAll()
+func (r *menuRepo) loadItems() (*[]models.MenuItem, error) {
+	var items []models.MenuItem
+	if err := r.storage.Retrieve(&items); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return &items, nil
+}
+
+func (r *menuRepo) saveItems(items *[]models.MenuItem) error {
+	if err := r.storage.Save(items); err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return nil
+}
+
+func (r *menuRepo) Create(item *models.MenuItem) error {
+	r.log.Info("creating menu item", "id", item.ID)
+
+	items, err := r.loadItems()
+	if err != nil {
+		return err
+	}
+
+	*items = append(*items, *item)
+
+	if err := r.saveItems(items); err != nil {
+		r.log.Error("failed to save new menu item", "error", err, "id", item.ID)
+		return err
+	}
+
+	return nil
+}
+
+func (r *menuRepo) Get(id string) (*models.MenuItem, error) {
+	r.log.Info("retrieving menu item", "id", id)
+
+	items, err := r.loadItems()
 	if err != nil {
 		return nil, err
 	}
 
-	for _, m := range list {
-		if m.ID == id {
-			item := m
-			return &item, nil
+	for _, item := range *items {
+		if item.ID == id {
+			itemCopy := item
+			return &itemCopy, nil
 		}
 	}
 
-	return nil, util.ErrNotFound
+	return nil, nil
 }
 
-func (r *FileMenuRepository) Save(item models.MenuItem) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *menuRepo) GetAll() (*[]models.MenuItem, error) {
+	r.log.Info("retrieving all menu items")
 
-	list, err := r.GetAll()
+	items, err := r.loadItems()
+	if err != nil {
+		r.log.Error("failed to load menu items", "error", err)
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *menuRepo) Update(item *models.MenuItem) error {
+	r.log.Info("updating menu item", "id", item.ID)
+
+	items, err := r.loadItems()
 	if err != nil {
 		return err
 	}
 
-	list = append(list, item)
-	return util.WriteJSON(r.Path, list)
-}
+	for i, existing := range *items {
+		if existing.ID == item.ID {
+			(*items)[i] = *item
 
-func (r *FileMenuRepository) Update(item models.MenuItem) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+			if err := r.saveItems(items); err != nil {
+				r.log.Error("failed to save updated menu item", "error", err, "id", item.ID)
+				return err
+			}
 
-	list, err := r.GetAll()
-	if err != nil {
-		return err
-	}
-
-	updated := false
-	for i, m := range list {
-		if m.ID == item.ID {
-			list[i] = item
-			updated = true
 			break
 		}
 	}
 
-	if !updated {
-		return util.ErrNotFound
-	}
-
-	return util.WriteJSON(r.Path, list)
+	return nil
 }
 
-func (r *FileMenuRepository) Delete(id string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *menuRepo) Delete(id string) error {
+	r.log.Info("deleting menu item", "id", id)
 
-	list, err := r.GetAll()
+	items, err := r.loadItems()
 	if err != nil {
 		return err
 	}
 
-	newList := make([]models.MenuItem, 0, len(list))
-	found := false
+	for i, item := range *items {
+		if item.ID == id {
+			(*items)[i], (*items)[len(*items)-1] = (*items)[len(*items)-1], (*items)[i]
+			*items = (*items)[:len(*items)-1]
 
-	for _, m := range list {
-		if m.ID == id {
-			found = true
-			continue
+			if err := r.saveItems(items); err != nil {
+				r.log.Error("failed to save updated menu items", "error", err)
+				return err
+			}
+
+			break
 		}
-		newList = append(newList, m)
 	}
 
-	if !found {
-		return util.ErrNotFound
+	return nil
+}
+
+func (r *menuRepo) GetRequiredIngredients(id string) (*[]models.MenuItemIngredient, error) {
+	r.log.Info("retrieving required ingredients", "menu_item_id", id)
+
+	items, err := r.loadItems()
+	if err != nil {
+		return nil, err
 	}
 
-	return util.WriteJSON(r.Path, newList)
+	for _, item := range *items {
+		if item.ID == id {
+			ingredients := make([]models.MenuItemIngredient, len(item.Ingredients))
+			copy(ingredients, item.Ingredients)
+			return &ingredients, nil
+		}
+	}
+
+	return nil, nil
 }

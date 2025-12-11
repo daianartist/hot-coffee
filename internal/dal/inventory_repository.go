@@ -1,110 +1,138 @@
 package dal
 
 import (
-	util "hot-coffee/internal/util"
+	"fmt"
+	"log/slog"
+
 	"hot-coffee/models"
-	"sync"
 )
 
-type InventoryRepository interface {
-	GetAll() ([]models.InventoryItem, error)
-	GetByID(id string) (*models.InventoryItem, error)
-	Save(item models.InventoryItem) error
-	Update(item models.InventoryItem) error
+type InvRepo interface {
+	Create(item *models.InventoryItem) error
+	Get(id string) (*models.InventoryItem, error)
+	GetAll() (*[]models.InventoryItem, error)
+	Update(item *models.InventoryItem) error
 	Delete(id string) error
 }
 
-type FileInventoryRepository struct {
-	Path string
-	mu   sync.Mutex
+type invRepo struct {
+	storage *JSONStorage
+	log     *slog.Logger
 }
 
-func NewFileInventoryRepository(path string) *FileInventoryRepository {
-	return &FileInventoryRepository{Path: path}
+func NewInvRepo(storage *JSONStorage, log *slog.Logger) *invRepo {
+	return &invRepo{
+		storage: storage,
+		log:     log,
+	}
 }
 
-func (r *FileInventoryRepository) GetAll() ([]models.InventoryItem, error) {
-	var list []models.InventoryItem
-	err := util.ReadJSON(r.Path, &list)
-	return list, err
+func (r *invRepo) loadItems() (*[]models.InventoryItem, error) {
+	var items []models.InventoryItem
+	if err := r.storage.Retrieve(&items); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return &items, nil
 }
 
-func (r *FileInventoryRepository) GetByID(id string) (*models.InventoryItem, error) {
-	list, err := r.GetAll()
+func (r *invRepo) saveItems(items *[]models.InventoryItem) error {
+	if err := r.storage.Save(items); err != nil {
+		return fmt.Errorf("%w: %v", ErrStorageOperation, err)
+	}
+	return nil
+}
+
+func (r *invRepo) Create(item *models.InventoryItem) error {
+	r.log.Info("creating inventory item", "id", item.IngredientID)
+
+	items, err := r.loadItems()
+	if err != nil {
+		return err
+	}
+
+	*items = append(*items, *item)
+
+	if err := r.saveItems(items); err != nil {
+		r.log.Error("failed to save new inventory item", "error", err, "id", item.IngredientID)
+		return err
+	}
+
+	return nil
+}
+
+func (r *invRepo) Get(id string) (*models.InventoryItem, error) {
+	r.log.Info("retrieving inventory item", "id", id)
+
+	items, err := r.loadItems()
 	if err != nil {
 		return nil, err
 	}
 
-	for _, item := range list {
+	for _, item := range *items {
 		if item.IngredientID == id {
 			return &item, nil
 		}
 	}
 
-	return nil, util.ErrNotFound
+	return nil, nil
 }
 
-func (r *FileInventoryRepository) Save(item models.InventoryItem) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *invRepo) GetAll() (*[]models.InventoryItem, error) {
+	r.log.Info("retrieving all inventory items")
 
-	list, err := r.GetAll()
+	items, err := r.loadItems()
+	if err != nil {
+		r.log.Error("failed to load inventory items", "error", err)
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (r *invRepo) Update(item *models.InventoryItem) error {
+	r.log.Info("updating inventory item", "id", item.IngredientID)
+
+	items, err := r.loadItems()
 	if err != nil {
 		return err
 	}
 
-	list = append(list, item)
-	return util.WriteJSON(r.Path, list)
-}
-
-func (r *FileInventoryRepository) Update(item models.InventoryItem) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	list, err := r.GetAll()
-	if err != nil {
-		return err
-	}
-
-	updated := false
-	for i, inv := range list {
-		if inv.IngredientID == item.IngredientID {
-			list[i] = item
-			updated = true
+	for i, existing := range *items {
+		if existing.IngredientID == item.IngredientID {
+			(*items)[i] = *item
 			break
 		}
 	}
 
-	if !updated {
-		return util.ErrNotFound
+	if err := r.saveItems(items); err != nil {
+		r.log.Error("failed to save updated inventory item", "error", err, "id", item.IngredientID)
+		return err
 	}
 
-	return util.WriteJSON(r.Path, list)
+	return nil
 }
 
-func (r *FileInventoryRepository) Delete(id string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+func (r *invRepo) Delete(id string) error {
+	r.log.Info("deleting inventory item", "id", id)
 
-	list, err := r.GetAll()
+	items, err := r.loadItems()
 	if err != nil {
 		return err
 	}
 
-	newList := make([]models.InventoryItem, 0, len(list))
-	found := false
+	for i, item := range *items {
+		if item.IngredientID == id {
+			(*items)[i], (*items)[len(*items)-1] = (*items)[len(*items)-1], (*items)[i]
+			*items = (*items)[:len(*items)-1]
 
-	for _, inv := range list {
-		if inv.IngredientID == id {
-			found = true
-			continue
+			if err := r.saveItems(items); err != nil {
+				r.log.Error("failed to save updated inventory items", "error", err)
+				return err
+			}
+
+			break
 		}
-		newList = append(newList, inv)
 	}
 
-	if !found {
-		return util.ErrNotFound
-	}
-
-	return util.WriteJSON(r.Path, newList)
+	return nil
 }
