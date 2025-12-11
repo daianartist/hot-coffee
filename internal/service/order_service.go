@@ -3,171 +3,277 @@ package service
 import (
 	"errors"
 	"fmt"
-	"hot-coffee/internal/dal"
-	util "hot-coffee/internal/util"
-	"hot-coffee/models"
+	"log/slog"
+	"strings"
 	"time"
+
+	"hot-coffee/internal/dal"
+	"hot-coffee/models"
 )
 
 type OrderService interface {
-	GetAll() ([]models.Order, error)
-	GetByID(id string) (*models.Order, error)
-	Create(order models.Order) (*models.Order, error)
-	Update(order models.Order) error
-	Delete(id string) error
-	Close(id string) error
+	CreateOrder(order *models.Order) (models.Order, error)
+	GetOrder(id string) (*models.Order, error)
+	GetAllOrders() (*[]models.Order, error)
+	UpdateOrder(id string, order *models.Order) error
+	DeleteOrder(id string) error
+	CloseOrder(id string) error
+	CloseAllOrders() error
+	NewOrderID(name string) string
+	GetTotalSales() (*models.Sales, error)
+	PopularItems() (*models.PopularItems, error)
+	IsMenuItemUsed(id string) bool
 }
+
+var (
+	ErrOrderNotFound  = errors.New("order not found")
+	ErrOrderExists    = errors.New("order already exists")
+	ErrOrderClosed    = errors.New("order is already closed")
+	ErrOrderNotClosed = errors.New("order is not closed")
+)
 
 type orderService struct {
-	orderRepo     dal.OrderRepository
-	menuRepo      dal.MenuRepository
-	inventoryRepo dal.InventoryRepository
+	orderRepo   dal.OrderRepo
+	menuService MenuService
+	invService  InvService
+	log         *slog.Logger
 }
 
-func NewOrderService(
-	orderRepo dal.OrderRepository,
-	menuRepo dal.MenuRepository,
-	inventoryRepo dal.InventoryRepository,
-) OrderService {
-	return &orderService{
-		orderRepo:     orderRepo,
-		menuRepo:      menuRepo,
-		inventoryRepo: inventoryRepo,
+func NewOrderService(orderRepo dal.OrderRepo, menuService MenuService, invService InvService, log *slog.Logger) orderService {
+	return orderService{
+		orderRepo:   orderRepo,
+		menuService: menuService,
+		invService:  invService,
+		log:         log,
 	}
 }
 
-func (s *orderService) GetAll() ([]models.Order, error) {
-	return s.orderRepo.GetAll()
-}
-
-func (s *orderService) GetByID(id string) (*models.Order, error) {
-	if id == "" {
-		return nil, errors.New("id is required")
-	}
-	return s.orderRepo.GetByID(id)
-}
-
-func (s *orderService) Create(order models.Order) (*models.Order, error) {
-	if err := validateOrder(order); err != nil {
-		return nil, err
-	}
-
-	requiredIngredients := make(map[string]float64) // ingredientID -> total quantity
+func (r orderService) CreateOrder(order *models.Order) (models.Order, error) {
+	r.log.Info("CreateOrder called")
 
 	for _, item := range order.Items {
-		menuItem, err := s.menuRepo.GetByID(item.ProductID)
+		ok, err := r.menuService.IsMenuAvailable(item.ProductID, item.Quantity)
 		if err != nil {
-			if err == util.ErrNotFound {
-				return nil, fmt.Errorf("invalid product ID in order items: %s", item.ProductID)
+			if errors.Is(err, ErrMenuItemNotFound) {
+				return models.Order{}, fmt.Errorf("product %s not found", item.ProductID)
 			}
-			return nil, err
+			return models.Order{}, err
 		}
 
-		for _, ing := range menuItem.Ingredients {
-			requiredIngredients[ing.IngredientID] += ing.Quantity * float64(item.Quantity)
-		}
-	}
-
-	// checking for each required ingredient.
-	inventoryState := make(map[string]*models.InventoryItem)
-
-	for ingredientID, needed := range requiredIngredients {
-		invItem, err := s.inventoryRepo.GetByID(ingredientID)
-		if err != nil {
-			if err == util.ErrNotFound {
-				return nil, fmt.Errorf("ingredient '%s' not found in inventory", ingredientID)
-			}
-			return nil, err
-		}
-
-		if invItem.Quantity < needed {
-			return nil, fmt.Errorf(
-				"insufficient inventory for ingredient '%s'. Required: %.2f, Available: %.2f",
-				invItem.Name,
-				needed,
-				invItem.Quantity,
-			)
-		}
-
-		inventoryState[ingredientID] = invItem
-	}
-
-	// deduct ingredients from inventory.
-	for ingredientID, needed := range requiredIngredients {
-		invItem := inventoryState[ingredientID]
-		invItem.Quantity -= needed
-		if err := s.inventoryRepo.Update(*invItem); err != nil {
-			return nil, fmt.Errorf("failed to update inventory for ingredient '%s': %w", ingredientID, err)
+		if !ok {
+			return models.Order{}, fmt.Errorf("product %s is not available", item.ProductID)
 		}
 	}
 
-	// fill order fields (ID, status, created_at) and save.
-	order.ID = generateOrderID()
-	order.Status = "open"
-	order.CreatedAt = time.Now().UTC().Format(time.RFC3339)
+	customer_name := strings.ReplaceAll(strings.ToLower(order.CustomerName), " ", "_")
+	order.ID = r.NewOrderID(customer_name)
+	order.Status = models.StatusOpen
+	order.CreatedAt = time.Now().Format(time.RFC3339)
 
-	if err := s.orderRepo.Save(order); err != nil {
-		return nil, err
+	if err := r.orderRepo.Create(order); err != nil {
+		return models.Order{}, err
 	}
 
-	return &order, nil
+	return *order, nil
 }
 
-func (s *orderService) Update(order models.Order) error {
-	if order.ID == "" {
-		return errors.New("id is required")
-	}
-	if err := validateOrder(order); err != nil {
-		return err
-	}
-	return s.orderRepo.Update(order)
-}
+func (r orderService) CloseOrder(id string) error {
+	r.log.Info("CloseOrder called")
 
-func (s *orderService) Delete(id string) error {
-	if id == "" {
-		return errors.New("id is required")
-	}
-	return s.orderRepo.Delete(id)
-}
-
-func (s *orderService) Close(id string) error {
-	if id == "" {
-		return errors.New("id is required")
-	}
-
-	order, err := s.orderRepo.GetByID(id)
+	order, err := r.orderRepo.Get(id)
 	if err != nil {
 		return err
 	}
 
-	if order.Status == "closed" {
-		return nil
+	if order == nil {
+		return ErrOrderNotFound
 	}
 
-	order.Status = "closed"
-	return s.orderRepo.Update(*order)
-}
-
-// helpers
-
-func validateOrder(order models.Order) error {
-	if order.CustomerName == "" {
-		return errors.New("customer_name is required")
+	if order.Status == models.StatusClosed {
+		return ErrOrderClosed
 	}
-	if len(order.Items) == 0 {
-		return errors.New("order must contain at least one item")
-	}
-	for _, it := range order.Items {
-		if it.ProductID == "" {
-			return errors.New("product_id is required for all items")
+
+	for _, item := range order.Items {
+		menuItem, err := r.menuService.GetMenuItem(item.ProductID)
+		if err != nil {
+			return err
 		}
-		if it.Quantity <= 0 {
-			return errors.New("quantity must be positive")
+
+		if menuItem == nil {
+			return fmt.Errorf("menu item %s not found", item.ProductID)
 		}
+
+		if err := r.invService.DeductIngredients(menuItem.Ingredients, item.Quantity); err != nil {
+			return err
+		}
+	}
+
+	if err := r.orderRepo.Close(id); err != nil {
+		return err
 	}
 	return nil
 }
 
-func generateOrderID() string {
-	return fmt.Sprintf("order-%d", time.Now().UnixNano())
+func (r orderService) CloseAllOrders() error {
+	r.log.Info("CloseAllOrders called")
+
+	orders, err := r.orderRepo.GetAll()
+	if err != nil {
+		return err
+	}
+
+	for _, order := range *orders {
+		if order.Status != models.StatusClosed {
+			for _, item := range order.Items {
+				menuItem, err := r.menuService.GetMenuItem(item.ProductID)
+				if err != nil {
+					return err
+				}
+				if menuItem == nil {
+					return fmt.Errorf("menu item %s not found", item.ProductID)
+				}
+				if err := r.invService.DeductIngredients(menuItem.Ingredients, item.Quantity); err != nil {
+					return err
+				}
+			}
+
+			if err := r.orderRepo.Close(order.ID); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func (r orderService) GetOrder(id string) (*models.Order, error) {
+	r.log.Info("GetOrder called")
+
+	order, err := r.orderRepo.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (r orderService) GetAllOrders() (*[]models.Order, error) {
+	r.log.Info("GetAllOrders called")
+
+	orders, err := r.orderRepo.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	return orders, nil
+}
+
+func (r orderService) UpdateOrder(id string, order *models.Order) error {
+	r.log.Info("UpdateOrder called")
+
+	existing, err := r.GetOrder(id)
+	if err != nil {
+		return err
+	}
+
+	if existing == nil {
+		return ErrOrderNotFound
+	}
+
+	if err := r.orderRepo.Update(order); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r orderService) DeleteOrder(id string) error {
+	r.log.Info("DeleteOrder called")
+
+	order, err := r.orderRepo.Get(id)
+	if err != nil {
+		return err
+	}
+
+	if order == nil {
+		return ErrOrderNotFound
+	}
+
+	if order.Status == models.StatusClosed {
+		return errors.New("cannot delete closed orders")
+	}
+
+	if err := r.orderRepo.Delete(id); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r orderService) NewOrderID(name string) string {
+	return fmt.Sprintf("order-%s-%d", name, time.Now().Unix())
+}
+
+func (r orderService) GetTotalSales() (*models.Sales, error) {
+	orders, err := r.orderRepo.GetAll()
+	if err != nil {
+		return nil, err
+	}
+
+	var totalRevenue float64
+	var totalItemsSold int
+
+	for _, order := range *orders {
+		for _, item := range order.Items {
+			price, err := r.menuService.GetPriceByID(item.ProductID)
+			if err != nil {
+				continue
+			}
+			totalRevenue += price * float64(item.Quantity)
+			totalItemsSold += item.Quantity
+		}
+	}
+
+	return &models.Sales{
+		TotalRevenue:   totalRevenue,
+		TotalItemsSold: totalItemsSold,
+		TimeReceived:   time.Now().Format(time.RFC3339),
+	}, nil
+}
+
+func (r orderService) PopularItems() (*models.PopularItems, error) {
+	orders, err := r.orderRepo.GetAll()
+	if err != nil {
+		return nil, err
+	}
+
+	itemCount := make(map[string]int)
+	for _, order := range *orders {
+		for _, item := range order.Items {
+			itemCount[item.ProductID] += item.Quantity
+		}
+	}
+
+	var popularItems []models.MenuItem
+	for productID := range itemCount {
+		menuItem, err := r.menuService.GetMenuItem(productID)
+		if err != nil {
+			return nil, err
+		}
+		popularItems = append(popularItems, *menuItem)
+	}
+
+	return &models.PopularItems{List: popularItems}, nil
+}
+
+func (r orderService) IsMenuItemUsed(id string) bool {
+	orders, err := r.orderRepo.GetAll()
+	if err != nil {
+		return false
+	}
+
+	for _, order := range *orders {
+		for _, item := range order.Items {
+			if item.ProductID == id {
+				return true
+			}
+		}
+	}
+	return false
 }

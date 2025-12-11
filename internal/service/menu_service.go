@@ -2,85 +2,240 @@ package service
 
 import (
 	"errors"
-	util "hot-coffee/internal/util"
+	"log/slog"
+
 	"hot-coffee/internal/dal"
 	"hot-coffee/models"
 )
 
 type MenuService interface {
-	GetAll() ([]models.MenuItem, error)
-	GetByID(id string) (*models.MenuItem, error)
-	Create(item models.MenuItem) error
-	Update(item models.MenuItem) error
-	Delete(id string) error
+	CreateMenuItems(items *[]models.MenuItem) (*models.MenuItem, error)
+	CreateMenuItem(item *models.MenuItem) error
+	GetMenuItem(id string) (*models.MenuItem, error)
+	GetAllMenuItems() (*[]models.MenuItem, error)
+	GetAvailableMenuItems() (*[]models.MenuItem, error)
+	UpdateMenuItem(id string, item *models.MenuItem) error
+	DeleteMenuItem(id string) error
+	IsMenuAvailable(id string, quantity int) (bool, error)
+	PrepareMenu(id string, quantity int) error
+	GetPriceByID(id string) (float64, error)
+	IsIngredientUsed(id string) bool
+	IsMenuItemUsed(id string) bool
+	SetOrderService(orderService OrderService)
 }
+
+var (
+	ErrMenuItemAlreadyExists = errors.New("menu item already exists")
+	ErrMenuItemNotFound      = errors.New("menu item not found")
+)
 
 type menuService struct {
-	repo dal.MenuRepository
+	menuRepo     dal.MenuRepo
+	invService   InvService
+	orderService OrderService
+	log          *slog.Logger
 }
 
-func NewMenuService(repo dal.MenuRepository) MenuService {
-	return &menuService{repo: repo}
-}
-
-func (s *menuService) GetAll() ([]models.MenuItem, error) {
-	return s.repo.GetAll()
-}
-
-func (s *menuService) GetByID(id string) (*models.MenuItem, error) {
-	if id == "" {
-		return nil, errors.New("id is required")
+func NewMenuService(menuRepo dal.MenuRepo, invService InvService, log *slog.Logger) *menuService {
+	return &menuService{
+		menuRepo:   menuRepo,
+		invService: invService,
+		log:        log,
 	}
-	return s.repo.GetByID(id)
 }
 
-func (s *menuService) Create(item models.MenuItem) error {
-	if err := validateMenuItem(item); err != nil {
+func (s *menuService) SetOrderService(orderService OrderService) {
+	s.orderService = orderService
+}
+
+func (s menuService) CreateMenuItems(items *[]models.MenuItem) (*models.MenuItem, error) {
+	s.log.Info("CreateMenuItems called")
+
+	for _, item := range *items {
+		if err := s.CreateMenuItem(&item); err != nil {
+			return &item, err
+		}
+	}
+	return nil, nil
+}
+
+func (s menuService) CreateMenuItem(item *models.MenuItem) error {
+	s.log.Info("CreateMenuItem called")
+
+	existingItem, err := s.menuRepo.Get(item.ID)
+	if err != nil {
+		s.log.Error("failed to check existing menu item")
 		return err
 	}
-	
-	if item.ID != "" {
-		if _, err := s.repo.GetByID(item.ID); err == nil {
-			return errors.New("menu item with this id already exists")
-		} else if err != util.ErrNotFound {
-			return err
-		}
+
+	if existingItem != nil {
+		s.log.Error("menu item already exists")
+		return ErrMenuItemAlreadyExists
 	}
 
-	return s.repo.Save(item)
-}
-
-func (s *menuService) Update(item models.MenuItem) error {
-	if item.ID == "" {
-		return errors.New("id is required")
-	}
-	if err := validateMenuItem(item); err != nil {
+	if err := s.menuRepo.Create(item); err != nil {
+		s.log.Error("failed to create menu item")
 		return err
 	}
-	return s.repo.Update(item)
-}
 
-func (s *menuService) Delete(id string) error {
-	if id == "" {
-		return errors.New("id is required")
-	}
-	return s.repo.Delete(id)
-}
-
-func validateMenuItem(item models.MenuItem) error {
-	if item.Name == "" {
-		return errors.New("name is required")
-	}
-	if item.Price < 0 {
-		return errors.New("price cannot be negative")
-	}
-	for _, ing := range item.Ingredients {
-		if ing.IngredientID == "" {
-			return errors.New("ingredient_id is required for all ingredients")
-		}
-		if ing.Quantity <= 0 {
-			return errors.New("ingredient quantity must be positive")
-		}
-	}
 	return nil
+}
+
+func (s menuService) GetMenuItem(id string) (*models.MenuItem, error) {
+	s.log.Info("GetMenuItem called")
+
+	item, err := s.menuRepo.Get(id)
+	if err != nil {
+		s.log.Error("failed to get menu item")
+		return nil, err
+	}
+
+	return item, nil
+}
+
+func (s menuService) GetAllMenuItems() (*[]models.MenuItem, error) {
+	s.log.Info("GetAllMenuItems called")
+
+	items, err := s.menuRepo.GetAll()
+	if err != nil {
+		s.log.Error("failed to get all menu items")
+		return nil, err
+	}
+
+	return items, nil
+}
+
+func (s menuService) GetAvailableMenuItems() (*[]models.MenuItem, error) {
+	s.log.Info("GetAvailableMenuItems called")
+	return nil, nil
+}
+
+func (s menuService) UpdateMenuItem(id string, item *models.MenuItem) error {
+	s.log.Info("UpdateMenuItem called")
+
+	existingItem, err := s.menuRepo.Get(id)
+	if err != nil {
+		s.log.Error("failed to check existing menu item")
+		return err
+	}
+
+	if existingItem == nil {
+		s.log.Error("menu item not found")
+		return ErrMenuItemNotFound
+	}
+
+	if err := s.menuRepo.Update(item); err != nil {
+		s.log.Error("failed to update menu item")
+		return err
+	}
+
+	return nil
+}
+
+func (s menuService) DeleteMenuItem(id string) error {
+	s.log.Info("DeleteMenuItem called")
+
+	existingItem, err := s.menuRepo.Get(id)
+	if err != nil {
+		s.log.Error("failed to check existing menu item")
+		return err
+	}
+
+	if existingItem == nil {
+		s.log.Error("menu item not found")
+		return ErrMenuItemNotFound
+	}
+
+	if s.orderService != nil && s.orderService.IsMenuItemUsed(id) {
+		return errors.New("cannot delete menu item used in orders")
+	}
+
+	if err := s.menuRepo.Delete(id); err != nil {
+		s.log.Error("failed to delete menu item")
+		return err
+	}
+
+	return nil
+}
+
+func (s menuService) IsMenuAvailable(id string, quantity int) (bool, error) {
+	s.log.Info("IsMenuAvailable called")
+
+	item, err := s.menuRepo.Get(id)
+	if err != nil {
+		s.log.Error("failed to get menu item")
+		return false, err
+	}
+
+	if item == nil {
+		s.log.Error("menu item not found")
+		return false, ErrMenuItemNotFound
+	}
+
+	ok, err := s.invService.CheckIngredients(item.Ingredients, quantity)
+	if err != nil {
+		s.log.Error("failed to check ingredients availability")
+		return false, err
+	}
+
+	if !ok {
+		s.log.Error("ingredients not available")
+		return false, nil
+	}
+
+	return true, nil
+}
+
+func (s menuService) PrepareMenu(id string, quantity int) error {
+	s.log.Info("PrepareMenu called")
+
+	item, err := s.menuRepo.Get(id)
+	if err != nil {
+		s.log.Error("failed to get menu item")
+		return err
+	}
+
+	if item == nil {
+		s.log.Error("menu item not found")
+		return ErrMenuItemNotFound
+	}
+
+	if err := s.invService.DeductIngredients(item.Ingredients, quantity); err != nil {
+		s.log.Error("failed to use ingredients")
+		return err
+	}
+
+	return nil
+}
+
+func (s menuService) GetPriceByID(id string) (float64, error) {
+	menuItem, err := s.menuRepo.Get(id)
+	if err != nil {
+		return 0, err
+	}
+	return menuItem.Price, nil
+}
+
+func (s menuService) IsIngredientUsed(id string) bool {
+	items, err := s.menuRepo.GetAll()
+	if err != nil {
+		return false
+	}
+
+	for _, item := range *items {
+		for _, ingredient := range item.Ingredients {
+			if ingredient.IngredientID == id {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func (s menuService) IsMenuItemUsed(id string) bool {
+	if s.orderService == nil {
+		return false
+	}
+	return s.orderService.IsMenuItemUsed(id)
 }

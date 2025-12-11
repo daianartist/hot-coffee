@@ -1,8 +1,10 @@
 package service
 
 import (
-	"hot-coffee/internal/dal"
 	"sort"
+
+	"hot-coffee/internal/dal"
+	"hot-coffee/models"
 )
 
 type PopularItem struct {
@@ -16,20 +18,19 @@ type ReportService interface {
 	PopularItems() ([]PopularItem, error)
 }
 
-
 type reportService struct {
-	orderRepo dal.OrderRepository
-	menuRepo  dal.MenuRepository
+	orderRepo dal.OrderRepo
+	menuRepo  dal.MenuRepo
 }
 
-func NewReportService(orderRepo dal.OrderRepository, menuRepo dal.MenuRepository) ReportService {
+func NewReportService(orderRepo dal.OrderRepo, menuRepo dal.MenuRepo) ReportService {
 	return &reportService{
 		orderRepo: orderRepo,
 		menuRepo:  menuRepo,
 	}
 }
 
-//   total += price(product_id) * quantity
+// total += price(product_id) * quantity
 func (s *reportService) TotalSales() (float64, error) {
 	orders, err := s.orderRepo.GetAll()
 	if err != nil {
@@ -41,14 +42,14 @@ func (s *reportService) TotalSales() (float64, error) {
 		return 0, err
 	}
 
-	prices := make(map[string]float64, len(menuItems))
-	for _, mi := range menuItems {
+	prices := make(map[string]float64, len(*menuItems))
+	for _, mi := range *menuItems {
 		prices[mi.ID] = mi.Price
 	}
 
 	var total float64
-	for _, o := range orders {
-		if o.Status != "closed" {
+	for _, o := range *orders {
+		if o.Status != models.StatusClosed {
 			continue
 		}
 		for _, it := range o.Items {
@@ -74,15 +75,15 @@ func (s *reportService) PopularItems() ([]PopularItem, error) {
 		return nil, err
 	}
 
-	names := make(map[string]string, len(menuItems))
-	for _, mi := range menuItems {
+	names := make(map[string]string, len(*menuItems))
+	for _, mi := range *menuItems {
 		names[mi.ID] = mi.Name
 	}
 
 	// product_id -> total quantity
 	counts := make(map[string]int)
-	for _, o := range orders {
-		if o.Status != "closed" {
+	for _, o := range *orders {
+		if o.Status != models.StatusClosed {
 			continue
 		}
 		for _, it := range o.Items {
