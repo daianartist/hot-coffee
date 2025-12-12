@@ -178,9 +178,21 @@ func (r orderService) UpdateOrder(id string, order *models.Order) error {
 		return ErrOrderNotFound
 	}
 
-	if err := r.orderRepo.Update(order); err != nil {
+	if existing.Status == models.StatusClosed {
+		return ErrOrderClosed
+	}
+
+	if existing.Status == models.StatusClosed {
+		return ErrOrderClosed
+	}
+
+	existing.CustomerName = order.CustomerName
+	existing.Items = order.Items
+
+	if err := r.orderRepo.Update(existing); err != nil {
 		return err
 	}
+
 	return nil
 }
 
