@@ -2,16 +2,15 @@ package cmd
 
 import (
 	"fmt"
+	"hot-coffee/internal/core"
+	"hot-coffee/internal/dal"
+	"hot-coffee/internal/handler"
+	"hot-coffee/internal/service"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
-
-	"hot-coffee/internal/core"
-	"hot-coffee/internal/dal"
-	"hot-coffee/internal/handler"
-	"hot-coffee/internal/service"
 )
 
 // Launch инициализирует зависимости и запускает HTTP‑сервер.

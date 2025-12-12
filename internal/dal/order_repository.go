@@ -2,9 +2,8 @@ package dal
 
 import (
 	"fmt"
-	"log/slog"
-
 	"hot-coffee/models"
+	"log/slog"
 )
 
 type OrderRepo interface {

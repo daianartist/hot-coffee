@@ -1,10 +1,9 @@
 package service
 
 import (
-	"sort"
-
 	"hot-coffee/internal/dal"
 	"hot-coffee/models"
+	"sort"
 )
 
 type PopularItem struct {

@@ -3,12 +3,11 @@ package service
 import (
 	"errors"
 	"fmt"
+	"hot-coffee/internal/dal"
+	"hot-coffee/models"
 	"log/slog"
 	"strings"
 	"time"
-
-	"hot-coffee/internal/dal"
-	"hot-coffee/models"
 )
 
 type OrderService interface {

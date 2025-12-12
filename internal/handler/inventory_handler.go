@@ -3,12 +3,11 @@ package handler
 import (
 	"encoding/json"
 	"fmt"
+	"hot-coffee/internal/service"
+	"hot-coffee/models"
 	"io"
 	"log/slog"
 	"net/http"
-
-	"hot-coffee/internal/service"
-	"hot-coffee/models"
 )
 
 type InvHandler struct {

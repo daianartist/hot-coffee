@@ -2,7 +2,7 @@
   {
     "ingredient_id": "milk",
     "name": "Milk",
-    "quantity": 5000,
+    "quantity": 0,
     "unit": "ml"
   },
   {
@@ -22,5 +22,11 @@
     "name": "Raspberry",
     "quantity": 400,
     "unit": "g"
+  },
+  {
+    "ingredient_id": "espresso_shot",
+    "name": "Espresso Shot",
+    "quantity": 2996,
+    "unit": "shots"
   }
 ]

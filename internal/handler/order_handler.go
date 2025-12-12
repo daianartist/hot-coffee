@@ -4,12 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hot-coffee/internal/service"
+	"hot-coffee/models"
 	"io"
 	"log/slog"
 	"net/http"
-
-	"hot-coffee/internal/service"
-	"hot-coffee/models"
 )
 
 type OrderHandler struct {

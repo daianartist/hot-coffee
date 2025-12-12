@@ -4,11 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hot-coffee/models"
 	"os"
 	"path/filepath"
 	"sync"
-
-	"hot-coffee/models"
 )
 
 var ErrStorageOperation = errors.New("storage operation failed")

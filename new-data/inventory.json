@@ -1,0 +1,32 @@
+[
+  {
+    "ingredient_id": "banana",
+    "name": "Bananas",
+    "quantity": 2000,
+    "unit": "g"
+  },
+  {
+    "ingredient_id": "blueberries",
+    "name": "Blueberries",
+    "quantity": 1000,
+    "unit": "g"
+  },
+  {
+    "ingredient_id": "sugar",
+    "name": "Sugar",
+    "quantity": 5000,
+    "unit": "g"
+  },
+  {
+    "ingredient_id": "espresso",
+    "name": "Espresso Shot",
+    "quantity": 497,
+    "unit": "shots"
+  },
+  {
+    "ingredient_id": "milk",
+    "name": "Milk",
+    "quantity": 2160,
+    "unit": "ml"
+  }
+]

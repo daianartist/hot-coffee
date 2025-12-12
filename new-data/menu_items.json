@@ -1,0 +1,18 @@
+[
+  {
+    "product_id": "latte",
+    "name": "Latte Changed",
+    "description": "latte tasty",
+    "price": 2,
+    "ingredients": [
+      {
+        "ingredient_id": "milk",
+        "quantity": 280
+      },
+      {
+        "ingredient_id": "espresso",
+        "quantity": 1
+      }
+    ]
+  }
+]
