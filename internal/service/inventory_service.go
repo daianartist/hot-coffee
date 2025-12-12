@@ -5,10 +5,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
-
 	"hot-coffee/internal/dal"
 	"hot-coffee/models"
+	"log/slog"
 )
 
 type InvService interface {
@@ -206,6 +205,13 @@ func (s invService) DeductIngredients(ingredients []models.MenuItemIngredient, q
 		if item == nil {
 			s.log.Info("ingredient not found", "ingredient_id", ingredient.IngredientID)
 			return fmt.Errorf("ingredient not found: %s", ingredient.IngredientID)
+		}
+
+		if item.Quantity < ingredient.Quantity {
+			s.log.Error("failed to deduct",
+				"error", err,
+				"ingredient_id", ingredient.IngredientID)
+			return fmt.Errorf("failed to deduct ingredient")
 		}
 
 		item.Quantity -= ingredient.Quantity * float64(quantity)
