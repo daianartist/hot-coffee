@@ -164,6 +164,8 @@ func (h *OrderHandler) PutOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	order.ID = id
+
 	if err := h.orderService.UpdateOrder(id, &order); err != nil {
 		if errors.Is(err, service.ErrOrderNotFound) {
 			h.log.Error(fmt.Sprintf("order not found: %s", id))
@@ -175,8 +177,15 @@ func (h *OrderHandler) PutOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.log.Info(fmt.Sprintf("order updated: %v", order))
-	writeJSONResponse(w, http.StatusOK, order)
+	updated, err := h.orderService.GetOrder(id)
+	if err != nil {
+		h.log.Error(fmt.Sprintf("error getting updated order: %v", err))
+		writeErrorResponse(w, http.StatusInternalServerError, "Failed to get updated order")
+		return
+	}
+
+	h.log.Info(fmt.Sprintf("order updated: %v", updated))
+	writeJSONResponse(w, http.StatusOK, updated)
 }
 
 func (h *OrderHandler) DeleteOrder(w http.ResponseWriter, r *http.Request) {
